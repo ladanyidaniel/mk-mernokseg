@@ -87,7 +87,10 @@
 
   function toast(msg, type = 'ok') {
     let box = document.getElementById('toasts');
-    if (!box) { box = document.createElement('div'); box.id = 'toasts'; box.setAttribute('role', 'status'); document.body.appendChild(box); }
+    if (!box) { box = document.createElement('div'); box.id = 'toasts'; box.setAttribute('role', 'status'); }
+    // nyitott ablak (dialog) fölött is látszódjon: a modális ablak minden más fölé kerül
+    const host = [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+    if (box.parentElement !== host) host.appendChild(box);
     const t = document.createElement('div');
     t.className = 'toast' + (type === 'err' ? ' err' : type === 'warn' ? ' warn' : '');
     t.textContent = msg;
