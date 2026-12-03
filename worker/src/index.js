@@ -153,6 +153,15 @@ const clip = (s, n) => {
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
 };
 
+const logoUrl = env => `${siteUrl(env)}/assets/img/logo-discord.png`;
+const brandFooter = (env, extra) => ({ text: extra ? `${BRAND} • ${extra}` : `${BRAND} • Biztonságos utakat mindenkinek`, icon_url: logoUrl(env) });
+const avatarUrl = (id, hash) => hash ? `https://cdn.discordapp.com/avatars/${id}/${hash}.png?size=128` : undefined;
+// Discord időbélyeg: mindenkinek a saját időzónájában jelenik meg
+const dts = (ms, style = 'f') => `<t:${Math.floor(ms / 1000)}:${style}>`;
+const bar = (n, max, len = 10) => {
+  const f = Math.max(0, Math.min(len, Math.round(n / max * len)));
+  return '▰'.repeat(f) + '▱'.repeat(len - f);
+};
 const fmtTime = ms => new Date(ms).toLocaleString('hu-HU', { timeZone: TZ, dateStyle: 'medium', timeStyle: 'short' });
 
 const uuid = () => crypto.randomUUID();
@@ -224,23 +233,25 @@ async function discordFetch(url, init) {
 }
 
 /** Embed küldése. Visszaadja: { key, messageId } vagy null. */
-async function whSend(env, key, embed, file) {
+async function whSend(env, key, embed, file, buttons) {
   const wh = webhookUrl(env, key);
   if (!wh) return null;
-  const payload = { embeds: [embed], allowed_mentions: { parse: [] } };
-  let init;
-  if (file) {
-    const form = new FormData();
-    payload.attachments = [{ id: 0, filename: file.name }];
-    form.append('payload_json', JSON.stringify(payload));
-    form.append('files[0]', file.blob, file.name);
-    init = { method: 'POST', body: form };
-  } else {
-    init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) };
-  }
+  const build = withButtons => {
+    const payload = { username: BRAND, avatar_url: logoUrl(env), embeds: [embed], allowed_mentions: { parse: [] } };
+    if (withButtons && buttons?.length) payload.components = [{ type: 1, components: buttons.map(b => ({ type: 2, style: 5, label: b.label, url: b.url, ...(b.emoji ? { emoji: { name: b.emoji } } : {}) })) }];
+    if (file) {
+      const form = new FormData();
+      payload.attachments = [{ id: 0, filename: file.name }];
+      form.append('payload_json', JSON.stringify(payload));
+      form.append('files[0]', file.blob, file.name);
+      return { method: 'POST', body: form };
+    }
+    return { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) };
+  };
   try {
-    const res = await discordFetch(`${wh.url}?wait=true`, init);
-    if (!res.ok) { console.warn('Discord küldés hiba', key, res.status); return null; }
+    let res = await discordFetch(`${wh.url}?wait=true${buttons?.length ? '&with_components=true' : ''}`, build(true));
+    if (!res.ok && buttons?.length && res.status === 400) res = await discordFetch(`${wh.url}?wait=true`, build(false));
+    if (!res.ok) { console.warn('Discord küldés hiba', key, res.status, await res.text().catch(() => '')); return null; }
     const msg = await res.json();
     return { key: wh.key, messageId: msg.id };
   } catch (e) {
@@ -276,7 +287,7 @@ async function whGetMessage(env, key, messageId) {
 
 /** Rövid napló-üzenet a vezetőségi csatornába (háttérben fut). */
 function logToDiscord(ctx, env, title, description, color = 0x8fa4bc, fields) {
-  const embed = { title: clip(title, 256), description: clip(description, 4000), color, timestamp: new Date().toISOString(), footer: { text: BRAND } };
+  const embed = { title: clip(title, 256), description: clip(description, 4000), color, timestamp: new Date().toISOString(), footer: brandFooter(env, 'napló') };
   if (fields) embed.fields = fields;
   ctx.waitUntil(whSend(env, 'log', embed));
 }
@@ -481,6 +492,8 @@ function postTitle(kindDef, data, title) {
   });
 }
 
+const STATUS_DOT = { pending: '🟡 Függőben', approved: '🟢 Elfogadva', rejected: '🔴 Elutasítva' };
+
 function postEmbed(env, kindDef, post, extra = {}) {
   const data = typeof post.data === 'string' ? JSON.parse(post.data || '{}') : (post.data || {});
   const fields = [];
@@ -490,32 +503,34 @@ function postEmbed(env, kindDef, post, extra = {}) {
     if (v === undefined || v === '') continue;
     let val = String(v);
     if (f.type === 'datetime') val = val.replace('T', ' ');
+    if (f.type === 'date') val = val.replace(/-/g, '. ') + '.';
     if (f.k === 'liter') val += ' L';
     if (f.k === 'osszeg') val = Number(v).toLocaleString('hu-HU') + ' Ft';
+    if (f.k === 'rendszam') val = '`' + val.toUpperCase() + '`';
     fields.push({ name: f.label, value: clip(val, 1024), inline: f.type !== 'textarea' });
   }
   if (kindDef.status) {
-    fields.push({ name: 'Állapot', value: STATUS_LABEL[post.status] || post.status, inline: true });
-    if (post.decided_by) fields.push({ name: 'Döntött', value: post.decided_by, inline: true });
-    if (post.status_note) fields.push({ name: 'Indoklás', value: clip(post.status_note, 1024), inline: false });
+    fields.push({ name: 'Állapot', value: STATUS_DOT[post.status] || post.status, inline: true });
+    if (post.decided_by) fields.push({ name: 'Elbírálta', value: post.decided_by, inline: true });
+    if (post.status_note) fields.push({ name: 'Indoklás', value: '> ' + clip(post.status_note, 1000).replace(/\n/g, '\n> '), inline: false });
   }
   const bodyLabel = kindDef.fields.find(f => f.k === 'body')?.label;
   const color = post.status === 'approved' ? 0x22c55e : post.status === 'rejected' ? 0xdc2626 : kindDef.color;
+  const panelUrl = `${siteUrl(env)}/dolgozo.html#${post.kind}`;
   const embed = {
-    author: { name: post.username || 'Ismeretlen' },
-    title: clip(`${kindDef.icon} ${kindDef.label}: ${post.title}`, 256),
+    author: { name: `${kindDef.icon}  ${kindDef.label}`, url: panelUrl, icon_url: logoUrl(env) },
+    title: clip(post.title, 256),
+    url: panelUrl,
     color,
     fields,
-    footer: { text: `${BRAND} • weboldalról beküldve` },
+    footer: { text: post.username || 'Ismeretlen', icon_url: avatarUrl(data._uid, data._av) || logoUrl(env) },
     timestamp: new Date(post.created_at).toISOString(),
-    url: `${siteUrl(env)}/dolgozo.html#${post.kind}`,
     ...extra,
   };
-  if (data._file) embed.image = { url: `attachment://${data._file}` };
   if (post.body) {
-    const desc = kindDef.group === 'feed' ? post.body : `**${bodyLabel}:**\n${post.body}`;
-    embed.description = clip(desc, 4000);
+    embed.description = clip(kindDef.group === 'feed' ? post.body : `**${bodyLabel}**\n${post.body}`, 4000);
   }
+  if (data._file) embed.image = { url: `attachment://${data._file}` };
   return embed;
 }
 
@@ -531,7 +546,7 @@ async function imageSig(env, id) {
 
 async function serializePost(env, origin, p) {
   const out = { ...p, data: JSON.parse(p.data || '{}') };
-  delete out.data._file;
+  delete out.data._file; delete out.data._uid; delete out.data._av;
   delete out.discord_message_id;
   delete out.discord_key;
   if (p.has_image) out.image_url = `${origin}/posts/image?id=${p.id}&sig=${await imageSig(env, p.id)}`;
@@ -605,6 +620,8 @@ async function handleCreatePost(req, env, ctx) {
     if (data[a] && data[b] && data[b] < data[a]) fail(400, 'A vége nem lehet korábban, mint a kezdete.');
   }
 
+  data._uid = user.id;
+  if (user.avatar) data._av = user.avatar;
   let upload = null;
   if (file) {
     if (!def.image) fail(400, 'Ehhez nem csatolható kép.');
@@ -655,7 +672,7 @@ async function handleUpdatePost(req, env) {
   await run(env, 'UPDATE posts SET title=?1, body=?2, updated_at=?3 WHERE id=?4', title, body, now, id);
   const upd = { ...p, title, body };
   await whEdit(env, p.discord_key, p.discord_message_id,
-    postEmbed(env, def, upd, { footer: { text: `${BRAND} • szerkesztve: ${fmtTime(now)}` } }));
+    postEmbed(env, def, { ...upd, updated_at: now }));
   return { ok: true };
 }
 
@@ -679,7 +696,7 @@ async function handlePostStatus(req, env, ctx) {
       color: status === 'approved' ? 0x22c55e : 0xdc2626,
       fields: [{ name: 'Döntött', value: user.username, inline: true }, ...(note ? [{ name: 'Indoklás', value: clip(note, 1024) }] : [])],
       timestamp: new Date().toISOString(),
-      footer: { text: BRAND },
+      footer: brandFooter(env),
     };
     ctx.waitUntil(whSend(env, def.decisionWh || 'log', decisionEmbed));
   }
@@ -716,31 +733,43 @@ async function handlePostImage(req, env) {
 // ======================================================================
 //  Események (útinfo, toborzás, oktatás) és jelentkezések
 // ======================================================================
+const EVENT_HEAD = { lezaras: '🚧  Útinfo – lezárás', toborzas: '📣  Toborzás', foglalas: '🎓  Oktatás' };
+
+function eventLinks(env, ev) {
+  const site = siteUrl(env);
+  return ev.type === 'lezaras'
+    ? [{ label: 'Útinfo a weboldalon', url: `${site}/#utinfo`, emoji: '🗺️' }]
+    : [{ label: 'Jelentkezem', url: `${site}/foglalas.html?event=${ev.id}`, emoji: '✅' }];
+}
+
 function eventEmbed(env, ev, booked) {
   const t = EVENT_TYPES[ev.type] || EVENT_TYPES.lezaras;
   const site = siteUrl(env);
-  const bookUrl = `${site}/foglalas.html?event=${ev.id}`;
-  const slots = ev.max_slots > 0 ? `${booked}/${ev.max_slots} fő` : `${booked} fő (korlátlan)`;
-  const head = { lezaras: '🚧 Útinfo', toborzas: '🎮 Toborzás – Magyar Közút', foglalas: '📚 Új oktatás' }[ev.type] || '📌 Esemény';
+  const link = eventLinks(env, ev)[0].url;
   const fields = [
-    { name: ev.type === 'lezaras' ? '⏰ Érvényes ettől' : '⏰ Kezdés', value: fmtTime(ev.start_time), inline: true },
-    { name: ev.type === 'lezaras' ? '⏳ Érvényes eddig' : '⏳ Vége', value: fmtTime(ev.end_time), inline: true },
+    { name: ev.type === 'lezaras' ? '⏰ Lezárás kezdete' : '⏰ Kezdés', value: `${dts(ev.start_time, 'F')}\n${dts(ev.start_time, 'R')}`, inline: true },
+    { name: ev.type === 'lezaras' ? '🏁 Feloldás' : '🏁 Vége', value: `${dts(ev.end_time, 'F')}\n${dts(ev.end_time, 'R')}`, inline: true },
   ];
-  if (ev.type === 'foglalas') fields.unshift({ name: '👤 Oktató', value: ev.creator_name || '—', inline: false });
   if (ev.type !== 'lezaras') {
-    fields.push({ name: '👥 Létszám', value: slots, inline: true });
-    fields.push({ name: '🔗 Jelentkezés', value: `[Jelentkezem a weboldalon →](${bookUrl})`, inline: false });
-  } else {
-    fields.push({ name: '🌐 Részletek', value: `[Megnyitás a weboldalon →](${site}/#utinfo)`, inline: false });
+    fields.push({ name: ev.type === 'foglalas' ? '👤 Oktató' : '👤 Szervező', value: ev.creator_name || '—', inline: true });
+    const full = ev.max_slots > 0 && booked >= ev.max_slots;
+    fields.push({
+      name: '👥 Létszám',
+      value: ev.max_slots > 0
+        ? `${bar(booked, ev.max_slots)}  **${booked} / ${ev.max_slots}** fő${full ? '  ·  🔴 betelt' : ''}`
+        : `**${booked}** jelentkező  ·  korlátlan`,
+      inline: false,
+    });
   }
   return {
-    title: clip(`${head}: ${ev.title}`, 256),
-    description: clip(ev.description || '', 4000) || undefined,
+    author: { name: EVENT_HEAD[ev.type] || '📌  Esemény', url: link, icon_url: logoUrl(env) },
+    title: clip(ev.title, 256),
+    url: link,
+    description: ev.description ? clip(ev.description, 4000) : undefined,
     color: t.color,
-    image: { url: `${site}/assets/img/${t.img}` },
     fields,
-    url: ev.type === 'lezaras' ? `${site}/#utinfo` : bookUrl,
-    footer: { text: BRAND },
+    image: { url: `${site}/assets/img/${t.img}` },
+    footer: brandFooter(env),
     timestamp: new Date().toISOString(),
   };
 }
@@ -803,7 +832,7 @@ async function handleCreateEvent(req, env, ctx) {
   const e = parseEventInput(b);
   if (e.end_time <= e.start_time) fail(400, 'A vége legyen később, mint a kezdés.');
   const ev = { id: uuid(), type: b.type, ...e, created_by: user.id, creator_name: user.username };
-  const sent = await whSend(env, EVENT_TYPES[b.type].wh, eventEmbed(env, ev, 0));
+  const sent = await whSend(env, EVENT_TYPES[b.type].wh, eventEmbed(env, ev, 0), null, eventLinks(env, ev));
   await run(env,
     `INSERT INTO events (id, title, description, type, start_time, end_time, max_slots, created_by, creator_name, discord_message_id, discord_webhook_type, created_at)
      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)`,
@@ -859,7 +888,7 @@ async function handleBook(req, env, ctx) {
   await run(env, 'INSERT INTO bookings (event_id, user_id, email, username, created_at) VALUES (?1,?2,?3,?4,?5)',
     event_id, user.id, user.email || '', user.username, Date.now());
   ctx.waitUntil(refreshEventEmbed(env, ev));
-  logToDiscord(ctx, env, '✅ Új jelentkezés', `**${user.username}** jelentkezett: **${ev.title}** (${fmtTime(ev.start_time)})`, 0x22c55e);
+  logToDiscord(ctx, env, '✅ Új jelentkezés', `**${user.username}** jelentkezett: **${ev.title}** (${dts(ev.start_time)})`, 0x22c55e);
   return { ok: true, booked: count + 1 };
 }
 
@@ -930,7 +959,7 @@ async function handleTicketCreate(req, env, ctx) {
   ctx.waitUntil(whSend(env, 'tickets', {
     title: clip(`🎫 Új ticket: ${subj}`, 256), description: clip(first, 4000), color: 0xf59e0b,
     author: { name: user.username }, url: `${siteUrl(env)}/chat.html#ticket=${id}`,
-    footer: { text: `${BRAND} • #${id.slice(0, 8)}` }, timestamp: new Date().toISOString(),
+    footer: brandFooter(env, `ticket #${id.slice(0, 8)}`), timestamp: new Date().toISOString(),
   }));
   return { ok: true, id };
 }
@@ -1002,7 +1031,7 @@ async function handleTicketClose(req, env, ctx) {
   const now = Date.now();
   await run(env, `UPDATE tickets SET status='closed', closed_at=?1 WHERE id=?2`, now, t.id);
   const msgs = await all(env, 'SELECT * FROM ticket_messages WHERE ticket_id=?1 ORDER BY created_at ASC', t.id);
-  const transcript = msgs.map(m => `\`${fmtTime(m.created_at)}\` ${m.is_staff ? '🛡️' : '👤'} **${m.username}:** ${m.message}`).join('\n');
+  const transcript = msgs.map(m => `${dts(m.created_at, 't')} ${m.is_staff ? '🛡️' : '👤'} **${m.username}:** ${m.message}`).join('\n');
   ctx.waitUntil(whSend(env, 'tickets', {
     title: clip(`🔒 Ticket lezárva: ${t.subject}`, 256),
     description: clip(transcript || 'Nincs üzenet', 4000),
@@ -1013,7 +1042,7 @@ async function handleTicketClose(req, env, ctx) {
       { name: 'Lezárta', value: user.username, inline: true },
       { name: 'Időtartam', value: `${Math.max(1, Math.round((now - t.opened_at) / 60000))} perc`, inline: true },
     ],
-    footer: { text: `${BRAND} • #${t.id.slice(0, 8)}` },
+    footer: brandFooter(env, `ticket #${t.id.slice(0, 8)}`),
     timestamp: new Date().toISOString(),
   }));
   return { ok: true };
@@ -1050,7 +1079,7 @@ async function handleCreateProject(req, env, ctx) {
     title: clip(`📁 Új projekt: ${n}`, 256), description: clip(description || '', 4000), color: 0xef7a14,
     author: { name: user.username },
     fields: [{ name: 'Határidő', value: deadline || '—', inline: true }],
-    url: `${siteUrl(env)}/dolgozo.html#projektek`, footer: { text: BRAND }, timestamp: new Date().toISOString(),
+    url: `${siteUrl(env)}/dolgozo.html#projektek`, footer: brandFooter(env), timestamp: new Date().toISOString(),
   }));
   return { ok: true, id };
 }
@@ -1072,7 +1101,7 @@ async function handleJoinProject(req, env, ctx) {
     p.id, user.id, user.username, Date.now());
   ctx.waitUntil(whSend(env, 'projektek', {
     title: '📋 Csatlakozási kérelem', color: 0xf59e0b, description: `**${user.username}** csatlakozna ehhez: **${p.name}**`,
-    footer: { text: BRAND }, timestamp: new Date().toISOString(),
+    footer: brandFooter(env), timestamp: new Date().toISOString(),
   }));
   return { ok: true, pending: true };
 }
@@ -1096,7 +1125,7 @@ async function handleJoinDecision(req, env, ctx, accept) {
   await env.DB.batch(stmts);
   ctx.waitUntil(whSend(env, 'projektek', {
     title: accept ? '✅ Csatlakozás elfogadva' : '❌ Csatlakozás elutasítva', color: accept ? 0x22c55e : 0xdc2626,
-    description: `**${r.username}** → **${p.name}**\nDöntött: ${user.username}`, footer: { text: BRAND }, timestamp: new Date().toISOString(),
+    description: `**${r.username}** → **${p.name}**\nDöntött: ${user.username}`, footer: brandFooter(env), timestamp: new Date().toISOString(),
   }));
   return { ok: true };
 }
