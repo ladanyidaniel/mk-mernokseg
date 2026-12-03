@@ -59,7 +59,8 @@ A `DISCORD_WEBHOOKS` kulcsai és a csatornák:
   "bejelentesek": "", "hirek": "", "utasitasok": "",
   "szolgalati": "", "tankolas": "", "tarolo": "", "jelentes": "",
   "szabadsag": "", "felmondas": "", "palyazatok": "", "eredmenyek": "",
-  "projektek": "", "tickets": "(ha üres: log)"
+  "projektek": "", "muszaki": "projekt-csatlakozási kérelmek (ha üres: projektek)",
+  "engedelyek": "", "tickets": "(ha üres: log)"
 }
 ```
 Minden érték egy teljes webhook URL (`https://discord.com/api/webhooks/…`). Ha egy kulcs hiányzik, az a bejegyzés nem kerül ki a Discordra, de az oldalon megmarad.
