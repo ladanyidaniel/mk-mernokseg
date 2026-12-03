@@ -2,79 +2,99 @@
 <html lang="hu">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Foglalás – MK Mérnökség</title>
-  <link rel="icon" type="image/png" href="assets/sarokLogo.png">
-  <script>history.replaceState(null,'','/mk-mernokseg/foglalas'+window.location.search);</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jelentkezés – Mezőkovácsházi Mérnökség</title>
+  <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/mk.css">
+  <script src="assets/js/mk.js"></script>
   <style>
-    *{box-sizing:border-box;margin:0;padding:0}
-    body{font-family:Arial,sans-serif;background:#0f1826;color:#dce8f5;min-height:100vh}
-    header{background:#121d2e;border-bottom:1px solid #243347;padding:14px 28px;display:flex;justify-content:space-between;align-items:center}
-    .brand{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:700}
-    .brand img{height:30px}
-    .brand span{color:#ef7a14}
-    header a{color:#8fa4bc;font-size:13px}
-    .container{max-width:600px;margin:48px auto;padding:0 24px}
-    .card{background:#162233;border:1px solid #243347;border-radius:16px;padding:28px}
-    h2{color:#ef7a14;margin-bottom:20px;font-size:20px}
-    .field{margin-bottom:14px}
-    .field label{display:block;font-size:13px;color:#8fa4bc;margin-bottom:5px}
-    .field p{font-size:15px}
-    .btn{display:block;width:100%;padding:13px;background:#22c55e;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;margin-top:20px}
-    .btn:disabled{background:#1a2c42;color:#4a6580;cursor:not-allowed}
-    .msg{border-radius:10px;padding:12px 16px;font-size:14px;margin-top:14px;display:none}
-    .msg-ok{background:#0d2b1e;border:1px solid #166534;color:#86efac}
-    .msg-err{background:#2c1215;border:1px solid #5c1a1a;color:#f87171}
-    .msg-info{background:#1a2c42;border:1px solid #2b4668;color:#8fa4bc}
+    .page { padding: 48px 0; }
+    .detail { display: grid; grid-template-columns: 1.2fr 1fr; gap: 28px; align-items: start; }
+    .detail .banner { border-radius: var(--radius); margin-bottom: 18px; aspect-ratio: 16/7; object-fit: cover; width: 100%; }
+    .detail .text { white-space: pre-wrap; }
+    .sign dl { margin: 0 0 20px; display: grid; gap: 12px; }
+    .sign dt { font-size: .85rem; opacity: .85; }
+    .sign dd { margin: 0; font-size: 1.15rem; font-weight: 800; }
+    .sign .btn { width: 100%; background: #fff; color: var(--tabla); }
+    .sign .btn:hover { background: #e9eef7; }
+    .sign .btn.ghost { background: transparent; color: #fff; border-color: rgba(255,255,255,.6); }
+    .sign.orange .btn { color: var(--kozut-d); }
+    .sign.green { --sign: var(--zold); }
+    .sign.green .btn { color: var(--zold); }
+    .attendees { margin-top: 18px; }
+    .attendees ol { margin: 0; padding-left: 1.3em; }
+    @media (max-width: 820px) { .detail { grid-template-columns: 1fr; } }
   </style>
 </head>
-<body>
-<header>
-  <div class="brand"><img src="assets/sarokLogo.png" alt="logo"> Mezőkovácsházi <span>&nbsp;Mérnökség</span></div>
-  <a href="/mk-mernokseg/">← Főoldal</a>
-</header>
-<div class="container">
-  <div class="card">
-    <h2>✅ Esemény foglalás</h2>
-    <div id="content"><p style="color:#4a6580">Betöltés...</p></div>
+<body data-page="esemenyek">
+<header id="topbar"></header>
+<main class="page">
+  <div class="wrap">
+    <p><a href="index.html#esemenyek">Vissza az eseményekhez</a></p>
+    <div id="content"><div class="skeleton" style="height:240px"></div></div>
   </div>
-</div>
+</main>
+<footer id="footer"></footer>
 <script>
-  const WORKER='https://mk.gekox1111.workers.dev';
-  const params=new URLSearchParams(window.location.search);
-  const eventId=params.get('event');
-  const token=localStorage.getItem('mk_token');
-  async function init(){
-    if(!eventId){show('<p style="color:#f87171">Érvénytelen link.</p>');return;}
-    if(!token){show(`<p style="color:#7a94ad">A foglaláshoz be kell lépned Discord fiókoddal.</p><a href="/mk-mernokseg/" style="color:#ef7a14">← Főoldal</a>`);return;}
-    try{
-      const res=await fetch(WORKER+'/events');
-      const events=await res.json();
-      const ev=events.find(e=>e.id===eventId);
-      if(!ev){show('<p style="color:#f87171">Az esemény nem található.</p>');return;}
-      const start=new Date(ev.start_time).toLocaleString('hu-HU',{timeZone:'Europe/Budapest'});
-      const end=new Date(ev.end_time).toLocaleString('hu-HU',{timeZone:'Europe/Budapest'});
-      const typeLabel={toborzas:'🎮 Toborzás',foglalas:'📚 Oktatás',lezaras:'🚧 Útlezárás'};
-      show(`<div class="field"><label>Esemény neve</label><p>${ev.title}</p></div>
-        <div class="field"><label>Típus</label><p>${typeLabel[ev.type]||ev.type}</p></div>
-        <div class="field"><label>Időpont</label><p>${start} – ${end}</p></div>
-        ${ev.description?`<div class="field"><label>Leírás</label><p style="color:#7a94ad">${ev.description}</p></div>`:''}
-        <button class="btn" id="bookBtn" onclick="book('${ev.id}')">✅ Jelentkezem</button>
-        <div class="msg" id="bookMsg"></div>`);
-    }catch(e){show('<p style="color:#f87171">Hiba az esemény betöltésekor.</p>');}
+const { api, esc, fmt, toast, loginUrl } = MK;
+const id = new URLSearchParams(location.search).get('event');
+const TYPES = {
+  foglalas: { label: 'Oktatás', img: 'eligazitas', sign: 'green' },
+  toborzas: { label: 'Toborzás', img: 'ejszakai-muszak', sign: 'orange' },
+  lezaras: { label: 'Útinfo', img: 'utlezaras', sign: '' },
+};
+
+async function load() {
+  const box = document.getElementById('content');
+  if (!id) { box.innerHTML = '<div class="empty"><strong>Hiányzik az esemény azonosítója.</strong>Válassz eseményt a főoldali listából.</div>'; return; }
+  let ev;
+  try { ev = await api('/event?id=' + encodeURIComponent(id)); }
+  catch (err) {
+    box.innerHTML = `<div class="empty"><strong>${err.status === 404 ? 'Ez az esemény már nem létezik.' : 'Az esemény nem tölthető be.'}</strong>${err.status === 404 ? 'Lehet, hogy törölték vagy lezajlott.' : esc(err.message)} <a href="index.html#esemenyek">Nézd meg a többi eseményt.</a></div>`;
+    return;
   }
-  function show(html){document.getElementById('content').innerHTML=html;}
-  async function book(id){
-    const btn=document.getElementById('bookBtn');btn.disabled=true;btn.textContent='Küldés...';
-    const msg=document.getElementById('bookMsg');
-    try{
-      const res=await fetch(WORKER+'/event/book',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({event_id:id})});
-      const data=await res.json();
-      if(res.ok){msg.className='msg msg-ok';msg.textContent='✅ Sikeresen jelentkeztél!';msg.style.display='block';btn.textContent='Jelentkezve ✓';}
-      else{msg.className='msg msg-err';msg.textContent='❌ '+(data.error||'Ismeretlen hiba');msg.style.display='block';btn.disabled=false;btn.textContent='✅ Jelentkezem';}
-    }catch(e){msg.className='msg msg-err';msg.textContent='❌ Hálózati hiba';msg.style.display='block';btn.disabled=false;btn.textContent='✅ Jelentkezem';}
-  }
-  init();
+  document.title = ev.title + ' – Mezőkovácsházi Mérnökség';
+  const t = TYPES[ev.type] || TYPES.lezaras;
+  const past = ev.end_time < Date.now();
+  const full = ev.max_slots > 0 && ev.booked >= ev.max_slots;
+  let action = '';
+  if (ev.type === 'lezaras') action = '<p class="small" style="margin:0;opacity:.9">Erre nem kell jelentkezni. Kerüld el a lezárt szakaszt.</p>';
+  else if (past) action = '<p class="small" style="margin:0">Ez az esemény már lezajlott.</p>';
+  else if (!MK.user) action = `<a class="btn" href="${loginUrl()}">Belépés Discorddal és jelentkezés</a>`;
+  else if (ev.my_booking) action = `<p style="margin:0 0 10px;font-weight:800">Jelentkeztél erre az eseményre.</p><button class="btn ghost" id="unbook">Jelentkezés lemondása</button>`;
+  else if (full) action = '<button class="btn" disabled>Betelt</button>';
+  else action = `<button class="btn" id="book">Jelentkezem</button>`;
+
+  box.innerHTML = `
+    <div class="detail">
+      <div>
+        <img class="banner" src="assets/img/${t.img}.jpg" alt="">
+        <h1 style="font-size:clamp(1.8rem,4vw,2.6rem)">${esc(ev.title)}</h1>
+        ${ev.description ? `<p class="text">${esc(ev.description)}</p>` : '<p class="muted">Nincs további leírás.</p>'}
+      </div>
+      <aside class="sign ${t.sign}">
+        <dl>
+          <div><dt>Típus</dt><dd>${t.label}</dd></div>
+          <div><dt>Időpont</dt><dd>${fmt.wd(ev.start_time)}, ${fmt.range(ev.start_time, ev.end_time)}</dd></div>
+          ${ev.type === 'foglalas' ? `<div><dt>Oktató</dt><dd>${esc(ev.creator_name || '–')}</dd></div>` : ''}
+          ${ev.type !== 'lezaras' ? `<div><dt>Létszám</dt><dd>${ev.booked}${ev.max_slots ? ' / ' + ev.max_slots : ''} fő${full ? ' (betelt)' : ''}</dd></div>` : ''}
+        </dl>
+        ${action}
+      </aside>
+    </div>
+    ${ev.attendees ? `<section class="panel attendees"><h3>Jelentkezők (${ev.attendees.length})</h3>${ev.attendees.length ? `<ol>${ev.attendees.map(a => `<li>${esc(a.username)} <span class="muted small">${fmt.ago(a.created_at)}</span></li>`).join('')}</ol>` : '<p class="muted" style="margin:0">Még senki nem jelentkezett.</p>'}</section>` : ''}`;
+
+  document.getElementById('book')?.addEventListener('click', e => act(e.target, '/event/book', 'Jelentkeztél. Találkozunk az eseményen!'));
+  document.getElementById('unbook')?.addEventListener('click', e => act(e.target, '/event/unbook', 'Lemondtad a jelentkezést.'));
+}
+
+async function act(btn, path, ok) {
+  btn.disabled = true;
+  try { await api(path, { method: 'POST', body: { event_id: id } }); toast(ok); load(); }
+  catch (err) { toast(err.message, 'err'); btn.disabled = false; }
+}
+
+MK.ready.then(load);
 </script>
 </body>
 </html>

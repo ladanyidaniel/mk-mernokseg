@@ -1,0 +1,43 @@
+name: Worker deploy (Cloudflare)
+
+on:
+  push:
+    branches: [main]
+    paths: ['worker/**', '.github/workflows/deploy-worker.yml']
+  workflow_dispatch:
+
+concurrency: worker-deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
+      - name: D1 adatbázis ID kikeresése
+        run: node scripts/resolve-d1.mjs
+      - name: Deploy
+        run: npx wrangler deploy
+      - name: Discord webhookok feltöltése secretként
+        env:
+          DISCORD_WEBHOOKS: ${{ secrets.DISCORD_WEBHOOKS }}
+        run: |
+          if [ -n "$DISCORD_WEBHOOKS" ]; then
+            printf '%s' "$DISCORD_WEBHOOKS" | npx wrangler secret put DISCORD_WEBHOOKS
+          else
+            echo "::warning::A DISCORD_WEBHOOKS secret nincs beállítva, a Discordra nem megy ki semmi."
+          fi
+      - name: Élő ellenőrzés
+        run: sleep 5 && curl -fsS https://mk.gekox1111.workers.dev/health

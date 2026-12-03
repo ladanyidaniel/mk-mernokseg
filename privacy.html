@@ -2,31 +2,33 @@
 <html lang="hu">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Adatvédelem – MK Mérnökség</title>
-  <link rel="icon" type="image/png" href="assets/sarokLogo.png">
-  <script>history.replaceState(null,'','/mk-mernokseg/adatvedelem');</script>
-  <style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;background:#0f1826;color:#dce8f5;line-height:1.7}header{background:#121d2e;border-bottom:1px solid #243347;padding:14px 28px;display:flex;justify-content:space-between;align-items:center}.brand{font-size:16px;font-weight:700}.brand span{color:#ef7a14}header a{color:#8fa4bc;font-size:13px}.container{max-width:720px;margin:48px auto;padding:0 24px}h1{color:#ef7a14;margin-bottom:24px;font-size:22px}h2{color:#dce8f5;margin:24px 0 10px;font-size:16px}p{color:#8fa4bc;font-size:14px;margin-bottom:12px}</style>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Adatvédelem – Mezőkovácsházi Mérnökség</title>
+  <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/mk.css">
+  <script src="assets/js/mk.js"></script>
+  <style>.doc{max-width:70ch;padding:48px 0}.doc h2{font-size:1.25rem;margin-top:1.8em}.doc p,.doc li{color:var(--aszfalt-2)}</style>
 </head>
 <body>
-<header>
-  <div class="brand">MK <span>Mérnökség</span></div>
-  <a href="/mk-mernokseg/">← Főoldal</a>
-</header>
-<div class="container">
-  <h1>Adatvédelmi tájékoztató</h1>
-  <h2>1. Adatkezelő</h2>
-  <p>Mezőkovácsházi Mérnökség (MK Mérnökség). Kapcsolat: Discord szerveren keresztül.</p>
-  <h2>2. Kezelt adatok</h2>
-  <p>Discord felhasználónév, Discord azonosító (user ID), e-mail cím (Discord OAuth-on keresztül, opcionális), bejelentkezési időpont, foglalások és esemény-részvétel adatai.</p>
-  <h2>3. Adatkezelés célja</h2>
-  <p>Az adatokat kizárólag a Mezőkovácsházi Mérnökség webes felületének működtetéséhez, esemény-foglalások kezeléséhez és a tagok azonosításához használjuk.</p>
-  <h2>4. Adattárolás</h2>
-  <p>Az adatok Cloudflare Workers KV és D1 tárolón vannak tárolva, titkosított kapcsolaton keresztül. Harmadik félnek nem adjuk át.</p>
-  <h2>5. Adatok törlése</h2>
-  <p>Kérésre az összes személyes adatot töröljük. Kérést a Discord szerveren kell benyújtani.</p>
-  <h2>6. Sütik (Cookies)</h2>
-  <p>Az oldal sütiket nem használ. A bejelentkezési token a böngésző localStorage-ban tárolódik, és bármikor törölhető.</p>
-</div>
+<header id="topbar"></header>
+<main class="wrap doc">
+<h1>Adatvédelmi tájékoztató</h1>
+<p>Utoljára frissítve: 2026. december. Ez egy Roblox szerepjáték-közösség oldala, nem a Magyar Közút Nonprofit Zrt. hivatalos weboldala.</p>
+<h2>Ki kezeli az adataidat?</h2>
+<p>A Mezőkovácsházi Mérnökség közösség vezetősége. Kapcsolat: a Discord szerverünkön vagy a <a href="chat.html">Segítség</a> oldalon nyitott ticketben.</p>
+<h2>Milyen adatokat kezelünk?</h2>
+<ul>
+  <li>Discord-azonosító, felhasználónév, profilkép és (ha engedélyezed) e-mail-cím, amelyet a Discord-belépéskor kapunk.</li>
+  <li>Belépések időpontja és IP-címe, visszaélések kiszűrésére.</li>
+  <li>Amit az oldalon beküldesz: jelentkezések, ticketek, naplóbejegyzések, kérelmek, ötletek és csatolt képek.</li>
+</ul>
+<h2>Hol tároljuk?</h2>
+<p>Az adatokat a Cloudflare D1 adatbázisában tároljuk. A beküldött bejegyzések, jelentkezések és lezárt ticketek a közösség Discord szerverének megfelelő csatornáira is kikerülnek, és ott a szerver tagjai láthatják őket. A csatolt képeket a Discord tárolja.</p>
+<h2>Sütik és helyi tárolás</h2>
+<p>A belépés idejére egy rövid életű, technikai sütit használunk (10 perc), amely a belépés biztonságát védi. A bejelentkezési tokent a böngésződ helyi tárolója őrzi 7 napig, vagy amíg ki nem lépsz.</p>
+<h2>Adataid törlése</h2>
+<p>Kérésedre töröljük az adataidat az adatbázisból és a hozzájuk tartozó Discord üzeneteket is. Kérésedet ticketben vagy Discordon jelezheted.</p>
+</main>
+<footer id="footer"></footer>
 </body>
 </html>
