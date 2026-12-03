@@ -533,6 +533,14 @@ function postTitle(kindDef, data, title) {
 const BANNERS = ['utlezaras', 'ejszakai-muszak', 'eligazitas', 'forgalomtereles', 'utellenorzes'];
 const HIDE_FLAGS = ['hideAuthor', 'hideTime', 'hideTimes', 'hideRelative', 'hideSlots', 'hideHost', 'hideButton', 'hideBody'];
 
+/** Link javítása: szóközök le, hiányzó https:// pótlása, http → https (a Discord csak https képet tölt be). */
+function fixUrl(v) {
+  let u = String(v || '').trim();
+  if (!u) return '';
+  if (!/^[a-z]+:\/\//i.test(u)) u = 'https://' + u.replace(/^\/+/, '');
+  return u.replace(/^http:\/\//i, 'https://');
+}
+
 function cleanOpts(o) {
   if (!o || typeof o !== 'object') return {};
   const out = {};
@@ -540,8 +548,11 @@ function cleanOpts(o) {
   if (/^[0-9a-f]{6}$/i.test(hex)) out.color = parseInt(hex, 16);
   if (o.image === 'none' || o.image === 'default' || o.image === 'upload' || BANNERS.includes(o.image)) out.image = o.image;
   if (o.image === 'url') {
-    if (!/^https:\/\/[^\s"<>]+$/i.test(o.imageUrl || '')) fail(400, 'A kép linkje https://-sel kezdődő cím legyen.');
-    out.image = 'url'; out.imageUrl = clip(o.imageUrl, 500);
+    const u = fixUrl(o.imageUrl);
+    if (u) {
+      if (!/^https:\/\/[^\s"<>]+\.[^\s"<>]+$/i.test(u)) fail(400, 'A kép linkje nem érvényes. Egy képre mutató https:// címet adj meg, vagy válassz bannert.');
+      out.image = 'url'; out.imageUrl = clip(u, 500);
+    } // üres link: marad az alapértelmezett kép
   }
   if (o.ping === 'everyone' || o.ping === 'here') out.ping = o.ping;
   if (Array.isArray(o.fields)) {
@@ -550,11 +561,11 @@ function cleanOpts(o) {
       .filter(f => f.name && f.value);
     if (!out.fields.length) delete out.fields;
   }
-  if (o.button?.label || o.button?.url) {
-    if (!/^https?:\/\/[^\s"<>]+$/i.test(o.button.url || '')) fail(400, 'A gomb linkje http(s)://-sel kezdődő cím legyen.');
-    if (!String(o.button.label || '').trim()) fail(400, 'Adj feliratot a gombnak.');
-    out.button = { label: clip(o.button.label, 80), url: clip(o.button.url, 500) };
-  }
+  if (o.button?.url && String(o.button.url).trim()) {
+    const u = fixUrl(o.button.url);
+    if (!/^https?:\/\/[^\s"<>]+\.[^\s"<>]+$/i.test(u)) fail(400, 'A gomb linkje nem érvényes cím (pl. https://discord.gg/…).');
+    out.button = { label: clip(String(o.button.label || '').trim() || 'Megnyitás', 80), url: clip(u, 500) };
+  } // felirat link nélkül: a gomb kimarad
   if (o.location) out.location = clip(o.location, 200);
   if (o.authorText) out.authorText = clip(o.authorText, 120);
   for (const k of HIDE_FLAGS) if (o[k]) out[k] = true;

@@ -136,7 +136,11 @@ check(e?.fields?.some(f => f.name === 'Gyülekező') && e.fields.some(f => f.nam
 check(e?.footer?.text?.startsWith('Mezőkovácsházi Mérnökség'), 'szerző elrejtve', e?.footer);
 check(m?.url.includes('with_components=true') && m.json.components?.[0]?.components?.[0]?.label === 'Részletek', 'saját gomb', m?.json?.components);
 await call('sv', 'POST', '/posts', { kind: 'hir', fields: { title: 'x', body: 'y' }, opts: { button: { label: 'Rossz', url: 'javascript:alert(1)' } } }, 400);
-await call('sv', 'POST', '/posts', { kind: 'hir', fields: { title: 'x', body: 'y' }, opts: { image: 'url', imageUrl: 'http://nem-https.hu/a.png' } }, 400);
+await call('sv', 'POST', '/posts', { kind: 'hir', fields: { title: 'x', body: 'y' }, opts: { image: 'url', imageUrl: 'nem egy link' } }, 400);
+// engedékeny: http → https, üres kép-link és felirat link nélkül nem hiba
+await call('sv', 'POST', '/posts', { kind: 'hir', fields: { title: 'x', body: 'y' }, opts: { image: 'url', imageUrl: 'http://pelda.hu/a.png' } });
+await call('admin', 'POST', '/event/create', { type: 'lezaras', title: 'Laza opciók', start_time: Date.now() + 3600e3, end_time: Date.now() + 7200e3, opts: { image: 'url', imageUrl: '', button: { label: 'Csak felirat', url: '' }, hideHost: true } });
+await call('admin', 'POST', '/event/create', { type: 'toborzas', title: 'Gomb séma nélkül', start_time: Date.now() + 3600e3, end_time: Date.now() + 7200e3, opts: { button: { label: '', url: 'discord.gg/abc' } } });
 // dolgozó nem állíthat megjelenést
 await call('w', 'POST', '/posts', { kind: 'szolgalati', fields: { kezdete: '2026-12-03T08:00', vege: '2026-12-03T09:00', body: 'x' }, opts: { ping: 'everyone' } });
 m = lastTo('tok_szolgalati');
