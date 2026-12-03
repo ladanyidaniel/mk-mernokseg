@@ -4,6 +4,7 @@ A Magyar Közút mezőkovácsházi mérnökségének weboldala a Roblox szerverh
 
 - **Weboldal:** https://ladanyidaniel.github.io/mk-mernokseg/ (GitHub Pages, a `main` ág gyökeréből)
 - **API:** https://mk.gekox1111.workers.dev (Cloudflare Worker + D1, a `worker/` mappa)
+- **Discord bot:** HTTP-s interakciók a Workerben (`/interactions`), REST API a rangokhoz, becenevekhez, tagimporthoz
 
 ## Hogyan működik?
 

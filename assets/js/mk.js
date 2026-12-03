@@ -2,6 +2,16 @@
 //  Mezőkovácsházi Mérnökség – közös kliens (API, belépés, fejléc, UI)
 // =====================================================================
 (function () {
+  // ── Téma: alapból sötét, a választást megjegyezzük ─────────────────
+  const savedTheme = localStorage.getItem('mk_theme');
+  if (savedTheme === 'light') document.documentElement.dataset.theme = 'light';
+  function toggleTheme() {
+    const light = document.documentElement.dataset.theme !== 'light';
+    if (light) document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
+    localStorage.setItem('mk_theme', light ? 'light' : 'dark');
+    document.querySelectorAll('[data-theme-btn]').forEach(b => { b.textContent = light ? '🌙' : '☀️'; b.title = light ? 'Sötét téma' : 'Világos téma'; });
+  }
+
   const DEFAULT_API = 'https://mk.gekox1111.workers.dev';
   // Fejlesztéshez: localStorage.setItem('mk_api', 'http://127.0.0.1:8787')
   const API = (localStorage.getItem('mk_api') || DEFAULT_API).replace(/\/$/, '');
@@ -79,7 +89,7 @@
     let box = document.getElementById('toasts');
     if (!box) { box = document.createElement('div'); box.id = 'toasts'; box.setAttribute('role', 'status'); document.body.appendChild(box); }
     const t = document.createElement('div');
-    t.className = 'toast' + (type === 'err' ? ' err' : '');
+    t.className = 'toast' + (type === 'err' ? ' err' : type === 'warn' ? ' warn' : '');
     t.textContent = msg;
     box.appendChild(t);
     setTimeout(() => t.remove(), type === 'err' ? 6000 : 3500);
@@ -119,8 +129,10 @@
           ${NAV.map(([href, label, key]) => `<a href="${BASE}${href}" ${key === active ? 'aria-current="page"' : ''}>${label}</a>`).join('')}
           <a href="${BASE}dolgozo.html" id="navPanel" hidden ${active === 'panel' ? 'aria-current="page"' : ''}>Dolgozói panel</a>
         </nav>
+        <button class="icon-btn" data-theme-btn aria-label="Téma váltása" title="${document.documentElement.dataset.theme === 'light' ? 'Sötét téma' : 'Világos téma'}">${document.documentElement.dataset.theme === 'light' ? '🌙' : '☀️'}</button>
         <div class="userslot" id="userslot"><a class="btn discord sm" href="${loginUrl()}">Belépés Discorddal</a></div>
       </div>`;
+    el.querySelector('[data-theme-btn]').addEventListener('click', toggleTheme);
     const t = el.querySelector('.menu-toggle');
     t.addEventListener('click', () => {
       const nav = el.querySelector('.mainnav');
@@ -153,7 +165,7 @@
   }
 
   // ── Indítás ───────────────────────────────────────────────────────
-  window.MK = { API, BASE, api, esc, fmt, toast, avatar, roleBadge, loginUrl, logout, renderHeader, renderFooter, user: null, token };
+  window.MK = { API, BASE, api, esc, fmt, toast, avatar, roleBadge, loginUrl, logout, renderHeader, renderFooter, toggleTheme, user: null, token };
   MK.ready = (async () => {
     await Promise.resolve();
     if (token()) {
