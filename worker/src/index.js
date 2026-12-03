@@ -336,7 +336,7 @@ async function initDB(env) {
     `CREATE INDEX IF NOT EXISTS idx_posts_user ON posts(user_id, created_at)`,
     `CREATE INDEX IF NOT EXISTS idx_bookings_event ON bookings(event_id)`,
     `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
-    `CREATE TABLE IF NOT EXISTS roster (discord_id TEXT PRIMARY KEY, discord_username TEXT, display_name TEXT, avatar TEXT, rp_name TEXT, callsign TEXT, position TEXT, note TEXT, extra TEXT, in_guild INTEGER DEFAULT 0, discord_roles TEXT, sort INTEGER, updated_at INTEGER, updated_by TEXT)`,
+    `CREATE TABLE IF NOT EXISTS roster (discord_id TEXT PRIMARY KEY, discord_username TEXT, display_name TEXT, avatar TEXT, rp_name TEXT, callsign TEXT, position TEXT, note TEXT, extra TEXT, in_guild INTEGER DEFAULT 0, discord_roles TEXT, sort INTEGER, updated_at INTEGER, updated_by TEXT, position_role TEXT, quals TEXT)`,
     `CREATE TABLE IF NOT EXISTS inventory_items (id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT, unit TEXT, qty REAL DEFAULT 0, min_qty REAL DEFAULT 0, note TEXT, created_at INTEGER, updated_at INTEGER)`,
     `CREATE TABLE IF NOT EXISTS inventory_log (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT, item_name TEXT, type TEXT, amount REAL, qty_after REAL, user_id TEXT, username TEXT, note TEXT, created_at INTEGER)`,
     `CREATE INDEX IF NOT EXISTS idx_invlog_item ON inventory_log(item_id, created_at)`,
@@ -352,6 +352,8 @@ async function initDB(env) {
     'ALTER TABLE events ADD COLUMN discord_message_id TEXT',
     'ALTER TABLE events ADD COLUMN discord_webhook_type TEXT',
     'ALTER TABLE events ADD COLUMN opts TEXT',
+    'ALTER TABLE roster ADD COLUMN position_role TEXT',
+    'ALTER TABLE roster ADD COLUMN quals TEXT',
   ]) { try { await env.DB.prepare(sql).run(); } catch {} }
   dbReady = true;
 }
@@ -1344,6 +1346,10 @@ const DEFAULT_SETTINGS = {
   radio_list: '1',
   radio_msg_id: '',
   roster_columns: '[]',
+  position_roles: '', // üres = automatikus felismerés a rang-elválasztók alapján
+  qual_roles: '',
+  roles_cache: '[]',
+  bot_top: '0',
 };
 
 async function getSettings(env) {
@@ -1430,6 +1436,82 @@ async function applyRoles(env, s, discordId, role) {
   return errors.length ? { ok: false, error: errors[0] } : { ok: true };
 }
 
+// ── Beosztás- és képesítés-rangok ────────────────────────────────────
+const cleanRoleName = n => String(n || '').replace(/^[\s•·●▪►\-–]+/, '').trim();
+const isSeparator = n => /[╾╼─━═—_]{3,}|-{4,}/.test(n);
+
+/** A rang-elválasztók („╾╾╾| KÉPESÍTÉSEK |╾╾╾”) alapján csoportosít. roles: pozíció szerint csökkenő. */
+function autoRoleGroups(roles) {
+  const positions = [], quals = [];
+  let section = '';
+  for (const r of roles) {
+    if (isSeparator(r.name)) { section = r.name.replace(/[^A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű ]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase(); continue; }
+    if (!/^\s*[•·●▪►]/.test(r.name) || !section) continue;
+    (/KÉPESÍT|KEPESIT|MINŐSÍT|JOGOSÍTV/.test(section) ? quals : positions).push(r.id);
+  }
+  return { positions, quals };
+}
+
+const cachedRoles = s => { try { return JSON.parse(s.roles_cache || '[]'); } catch { return []; } };
+
+function roleGroups(s) {
+  const roles = cachedRoles(s);
+  const ids = new Set(roles.map(r => r.id));
+  const auto = autoRoleGroups(roles);
+  const parse = (v, fb) => { if (!v) return fb; try { return JSON.parse(v).filter(id => ids.has(id)); } catch { return fb; } };
+  const positions = parse(s.position_roles, auto.positions);
+  const quals = parse(s.qual_roles, auto.quals).filter(id => !positions.includes(id));
+  const top = Number(s.bot_top || 0);
+  const info = id => { const r = roles.find(x => x.id === id); return r && { id, name: cleanRoleName(r.name), color: r.color, assignable: r.position < top }; };
+  const byPos = (a, b) => (roles.find(r => r.id === b)?.position || 0) - (roles.find(r => r.id === a)?.position || 0);
+  return {
+    positions: positions.sort(byPos), quals: quals.sort(byPos),
+    auto: !s.position_roles && !s.qual_roles,
+    positionRoles: positions.map(info).filter(Boolean), qualRoles: quals.map(info).filter(Boolean),
+  };
+}
+
+/** A szerver rangjainak és a bot legmagasabb rangjának frissítése a beállításokban. */
+async function refreshRoles(env, s) {
+  if (!botReady(env) || !s.guild_id) return null;
+  const [roles, me] = await Promise.all([botTry(env, 'GET', `/guilds/${s.guild_id}/roles`), botTry(env, 'GET', '/users/@me')]);
+  if (!roles.ok) return null;
+  let top = 0;
+  if (me.ok) {
+    const bm = await botTry(env, 'GET', `/guilds/${s.guild_id}/members/${me.data.id}`);
+    if (bm.ok) top = Math.max(0, ...roles.data.filter(r => bm.data.roles.includes(r.id)).map(r => r.position));
+  }
+  const cache = roles.data.filter(r => r.name !== '@everyone' && !r.managed)
+    .sort((a, b) => b.position - a.position)
+    .map(r => ({ id: r.id, name: r.name, color: r.color, position: r.position }));
+  s.roles_cache = JSON.stringify(cache);
+  s.bot_top = String(top);
+  await setSettings(env, { roles_cache: s.roles_cache, bot_top: s.bot_top });
+  return { roles: roles.data, top, me: me.ok ? me.data : null };
+}
+
+/** Beosztás (egy rang a csoportból) és képesítések beállítása a tagon – csak a különbséget küldi. */
+async function applyMemberRoles(env, s, discordId, groups, { position_role, quals }) {
+  if (!botReady(env) || !s.guild_id) return { skipped: true };
+  const m = await botTry(env, 'GET', `/guilds/${s.guild_id}/members/${discordId}`);
+  if (!m.ok) return m;
+  const have = new Set(m.data.roles);
+  const want = new Set(have);
+  if (position_role !== undefined) { groups.positions.forEach(r => want.delete(r)); if (position_role) want.add(position_role); }
+  if (quals !== undefined) { groups.quals.forEach(r => want.delete(r)); quals.forEach(r => want.add(r)); }
+  const errors = [];
+  for (const r of want) if (!have.has(r)) { const x = await botTry(env, 'PUT', `/guilds/${s.guild_id}/members/${discordId}/roles/${r}`, undefined, 'Weboldal: beosztás'); if (!x.ok) errors.push(x.error); }
+  for (const r of have) if (!want.has(r)) { const x = await botTry(env, 'DELETE', `/guilds/${s.guild_id}/members/${discordId}/roles/${r}`, undefined, 'Weboldal: beosztás'); if (!x.ok) errors.push(x.error); }
+  return errors.length ? { ok: false, error: errors[0] } : { ok: true, roles: [...want] };
+}
+
+/** A tag Discord-rangjaiból kiolvasott beosztás és képesítések. */
+function rolesToFields(groups, memberRoles) {
+  const has = new Set(memberRoles || []);
+  const pos = groups.positions.find(id => has.has(id)) || '';
+  return { position_role: pos, position: pos ? groups.positionRoles.find(r => r.id === pos)?.name || '' : '', quals: groups.quals.filter(id => has.has(id)) };
+}
+
 // ======================================================================
 //  Állomány / rádiólista
 // ======================================================================
@@ -1437,7 +1519,9 @@ const roleOfUser = u => !u ? 'none' : u.is_admin ? 'admin' : u.is_supervisor ? '
 
 async function rosterRows(env) {
   const rows = await all(env, `
-    SELECT r.*, u.id AS user_id, u.is_admin, u.is_supervisor, u.is_worker, u.last_login
+    SELECT r.discord_id, r.discord_username, r.display_name, r.avatar, r.rp_name, r.callsign, r.position, r.note, r.extra,
+           r.in_guild, r.discord_roles, r.updated_at, r.position_role, r.quals,
+           u.id AS user_id, u.is_admin, u.is_supervisor, u.is_worker, u.last_login
     FROM roster r LEFT JOIN users u ON u.discord_id = r.discord_id
     UNION ALL
     SELECT u.discord_id, u.discord_username, NULL, u.avatar, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL,
@@ -1451,6 +1535,8 @@ async function rosterRows(env) {
     rp_name: r.rp_name || '',
     callsign: r.callsign || '',
     position: r.position || '',
+    position_role: r.position_role || '',
+    quals: (() => { try { return JSON.parse(r.quals || '[]'); } catch { return []; } })(),
     note: r.note || '',
     extra: (() => { try { return JSON.parse(r.extra || '{}'); } catch { return {}; } })(),
     discord_roles: (() => { try { return JSON.parse(r.discord_roles || '[]'); } catch { return []; } })(),
@@ -1468,6 +1554,8 @@ const natural = (a, b) => String(a).localeCompare(String(b), 'hu', { numeric: tr
 async function handleRoster(req, env) {
   const user = await requireWorker(req, env);
   const s = await getSettings(env);
+  if (botReady(env) && s.roles_cache === '[]') await refreshRoles(env, s);
+  const g = roleGroups(s);
   let rows = await rosterRows(env);
   if (!user.isStaff) rows = rows.map(r => ({ ...r, note: undefined }));
   rows.sort((a, b) => (!!b.callsign - !!a.callsign) || natural(a.callsign, b.callsign) || natural(a.rp_name || a.discord_username, b.rp_name || b.discord_username));
@@ -1477,7 +1565,9 @@ async function handleRoster(req, env) {
     canEdit: user.isStaff,
     botReady: botReady(env),
     nickSync: s.nick_sync === '1',
-    positions: [...new Set(rows.map(r => r.position).filter(Boolean))].sort(natural),
+    positions: g.positionRoles.length ? g.positionRoles.map(r => r.name) : [...new Set(rows.map(r => r.position).filter(Boolean))].sort(natural),
+    positionRoles: g.positionRoles,
+    qualRoles: g.qualRoles,
   };
 }
 
@@ -1491,15 +1581,17 @@ async function upsertRoster(env, discordId, patch, by) {
     avatar: cur?.avatar || u?.avatar || null,
     rp_name: cur?.rp_name || '', callsign: cur?.callsign || '', position: cur?.position || '', note: cur?.note || '',
     extra: cur?.extra || '{}', in_guild: cur?.in_guild || 0, discord_roles: cur?.discord_roles || '[]',
+    position_role: cur?.position_role || '', quals: cur?.quals || '[]',
     ...patch,
   };
-  await run(env, `INSERT INTO roster (discord_id, discord_username, display_name, avatar, rp_name, callsign, position, note, extra, in_guild, discord_roles, updated_at, updated_by)
-    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
+  await run(env, `INSERT INTO roster (discord_id, discord_username, display_name, avatar, rp_name, callsign, position, note, extra, in_guild, discord_roles, updated_at, updated_by, position_role, quals)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)
     ON CONFLICT(discord_id) DO UPDATE SET discord_username=excluded.discord_username, display_name=excluded.display_name, avatar=excluded.avatar,
       rp_name=excluded.rp_name, callsign=excluded.callsign, position=excluded.position, note=excluded.note, extra=excluded.extra,
-      in_guild=excluded.in_guild, discord_roles=excluded.discord_roles, updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
+      in_guild=excluded.in_guild, discord_roles=excluded.discord_roles, updated_at=excluded.updated_at, updated_by=excluded.updated_by,
+      position_role=excluded.position_role, quals=excluded.quals`,
     discordId, next.discord_username, next.display_name, next.avatar, next.rp_name, next.callsign, next.position, next.note,
-    next.extra, next.in_guild, next.discord_roles, Date.now(), by || null);
+    next.extra, next.in_guild, next.discord_roles, Date.now(), by || null, next.position_role, next.quals);
   return { discord_id: discordId, ...next };
 }
 
@@ -1522,10 +1614,38 @@ async function handleRosterUpdate(req, env, ctx) {
     for (const c of cols) if (b.extra[c.key] !== undefined) ex[c.key] = clip(b.extra[c.key], 120);
     patch.extra = JSON.stringify(ex);
   }
+  // Beosztás = Discord rang, képesítések = Discord rangok
+  const g = roleGroups(s);
+  const roleChange = {};
+  if (b.position_role !== undefined) {
+    const id = String(b.position_role || '');
+    const info = id ? g.positionRoles.find(r => r.id === id) : null;
+    if (id && !info) fail(400, 'Ez a rang nem beosztás-rang. Állítsd be a Discord és bot oldalon.');
+    if (info && !info.assignable && botReady(env)) fail(409, `A bot nem tudja kiosztani a(z) „${info.name}” rangot, mert a bot rangja alatta van. Húzd a bot rangját (mkkozut) a szerver rangsorában e fölé.`);
+    roleChange.position_role = id;
+    patch.position_role = id;
+    patch.position = info ? info.name : '';
+  }
+  if (Array.isArray(b.quals)) {
+    const ids = [...new Set(b.quals.map(String))];
+    for (const id of ids) {
+      const info = g.qualRoles.find(r => r.id === id);
+      if (!info) fail(400, 'Ismeretlen képesítés-rang.');
+      if (!info.assignable && botReady(env)) fail(409, `A bot nem tudja kiosztani a(z) „${info.name}” rangot, mert a bot rangja alatta van.`);
+    }
+    roleChange.quals = ids;
+    patch.quals = JSON.stringify(ids);
+  }
+  const cur = await one(env, 'SELECT in_guild FROM roster WHERE discord_id=?1', b.discord_id);
+  let discord = { skipped: true };
+  if (Object.keys(roleChange).length && cur?.in_guild) {
+    discord = await applyMemberRoles(env, s, b.discord_id, g, roleChange);
+    if (discord.ok) patch.discord_roles = JSON.stringify(discord.roles);
+  }
   const row = await upsertRoster(env, b.discord_id, patch, user.username);
   const nick = await applyNick(env, s, row);
   if (s.radio_list === '1') ctx.waitUntil(refreshRadioList(env));
-  return { ok: true, nick };
+  return { ok: true, nick, discord };
 }
 
 // POST /roster/columns {columns:[{key?, label}]}
@@ -1604,28 +1724,24 @@ async function handleDiscordStatus(req, env) {
     interactionsUrl: `${new URL(req.url).origin}/interactions`,
     publicKeySet: !!env.DISCORD_PUBLIC_KEY,
     settings: { guild_id: s.guild_id, role_worker: s.role_worker, role_supervisor: s.role_supervisor, nick_sync: s.nick_sync === '1', nick_format: s.nick_format, radio_list: s.radio_list === '1' },
+    groups: { positions: [], quals: [], auto: true },
     canEdit: user.isAdmin,
     inviteUrl: env.DISCORD_CLIENT_ID ? `https://discord.com/oauth2/authorize?client_id=${env.DISCORD_CLIENT_ID}&scope=bot+applications.commands&permissions=${(1 << 28) + (1 << 27) + (1 << 10) + (1 << 11) + (1 << 14)}${s.guild_id ? `&guild_id=${s.guild_id}&disable_guild_select=true` : ''}` : null,
   };
   if (!out.botReady || !s.guild_id) return out;
-  const [g, roles, me] = await Promise.all([
+  const [g, rr] = await Promise.all([
     botTry(env, 'GET', `/guilds/${s.guild_id}?with_counts=true`),
-    botTry(env, 'GET', `/guilds/${s.guild_id}/roles`),
-    botTry(env, 'GET', '/users/@me'),
+    refreshRoles(env, s),
   ]);
   if (!g.ok) { out.error = g.error; return out; }
   out.guild = { id: g.data.id, name: g.data.name, icon: g.data.icon, members: g.data.approximate_member_count, online: g.data.approximate_presence_count };
-  out.bot = me.ok ? { id: me.data.id, username: me.data.username, avatar: me.data.avatar } : null;
-  if (roles.ok) {
-    let botTop = 0;
-    if (me.ok) {
-      const bm = await botTry(env, 'GET', `/guilds/${s.guild_id}/members/${me.data.id}`);
-      if (bm.ok) botTop = Math.max(0, ...roles.data.filter(r => bm.data.roles.includes(r.id)).map(r => r.position));
-    }
+  out.bot = rr?.me ? { id: rr.me.id, username: rr.me.username, avatar: rr.me.avatar } : null;
+  if (rr) {
+    const botTop = rr.top;
     out.botTopPosition = botTop;
-    out.roles = roles.data.filter(r => r.name !== '@everyone' && !r.managed)
-      .sort((a, b) => b.position - a.position)
-      .map(r => ({ id: r.id, name: r.name, color: r.color, position: r.position, assignable: r.position < botTop }));
+    out.roles = cachedRoles(s).map(r => ({ ...r, separator: isSeparator(r.name), assignable: r.position < botTop }));
+    const grp = roleGroups(s);
+    out.groups = { positions: grp.positions, quals: grp.quals, auto: grp.auto };
   }
   return out;
 }
@@ -1637,6 +1753,12 @@ async function handleDiscordSettings(req, env, ctx) {
   const b = await req.json();
   const patch = {};
   for (const k of ['role_worker', 'role_supervisor', 'guild_id']) if (b[k] !== undefined) patch[k] = /^\d{0,25}$/.test(String(b[k])) ? String(b[k]) : fail(400, 'Érvénytelen azonosító');
+  for (const k of ['position_roles', 'qual_roles']) {
+    if (b[k] === undefined) continue;
+    if (b[k] === null) { patch[k] = ''; continue; }
+    if (!Array.isArray(b[k]) || b[k].some(id => !/^\d{1,25}$/.test(String(id)))) fail(400, 'Érvénytelen ranglista.');
+    patch[k] = JSON.stringify(b[k].map(String).slice(0, 50));
+  }
   if (b.nick_sync !== undefined) patch.nick_sync = b.nick_sync ? '1' : '0';
   if (b.radio_list !== undefined) patch.radio_list = b.radio_list ? '1' : '0';
   if (b.nick_format !== undefined) {
@@ -1654,6 +1776,9 @@ async function handleDiscordImport(req, env, ctx) {
   const user = await requireStaff(req, env);
   const s = await getSettings(env);
   if (!s.guild_id) fail(400, 'Nincs beállítva a Discord szerver.');
+  await refreshRoles(env, s);
+  const grp = roleGroups(s);
+  const withRoles = grp.positions.length + grp.quals.length > 0;
   let after = '0', total = 0, added = 0;
   const seen = [];
   for (let page = 0; page < 10; page++) {
@@ -1664,11 +1789,16 @@ async function handleDiscordImport(req, env, ctx) {
       if (m.user.bot) continue;
       seen.push(m.user.id);
       total++;
-      stmts.push(env.DB.prepare(`INSERT INTO roster (discord_id, discord_username, display_name, avatar, in_guild, discord_roles, updated_at)
-        VALUES (?1,?2,?3,?4,1,?5,?6)
+      const f = rolesToFields(grp, m.roles);
+      // a beosztás a Discord-rangból jön; ha nincs ilyen rangja, a korábbi szabad szöveges beosztás megmarad
+      stmts.push(env.DB.prepare(`INSERT INTO roster (discord_id, discord_username, display_name, avatar, in_guild, discord_roles, updated_at, position, position_role, quals)
+        VALUES (?1,?2,?3,?4,1,?5,?6,?7,?8,?9)
         ON CONFLICT(discord_id) DO UPDATE SET discord_username=excluded.discord_username, display_name=excluded.display_name,
-          avatar=excluded.avatar, in_guild=1, discord_roles=excluded.discord_roles`)
-        .bind(m.user.id, m.user.username, m.nick || m.user.global_name || null, m.user.avatar || null, JSON.stringify(m.roles || []), Date.now()));
+          avatar=excluded.avatar, in_guild=1, discord_roles=excluded.discord_roles` + (withRoles ? `,
+          position=CASE WHEN excluded.position_role<>'' THEN excluded.position WHEN coalesce(roster.position_role,'')<>'' THEN '' ELSE roster.position END,
+          position_role=excluded.position_role, quals=excluded.quals` : ''))
+        .bind(m.user.id, m.user.username, m.nick || m.user.global_name || null, m.user.avatar || null, JSON.stringify(m.roles || []), Date.now(),
+          f.position, f.position_role, JSON.stringify(f.quals)));
     }
     const before = (await one(env, 'SELECT COUNT(*) AS c FROM roster')).c;
     for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
