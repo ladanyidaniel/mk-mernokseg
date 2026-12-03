@@ -100,6 +100,15 @@ const KINDS = {
       { k: 'body', label: 'Indoklás', type: 'textarea', req: true },
     ],
   },
+  engedely: {
+    label: 'Engedélykérés', icon: '🔑', group: 'kerelem', wh: 'engedelyek', color: 0xeab308, post: 'worker', view: 'own', status: true,
+    fields: [
+      { k: 'title', label: 'Mire kérsz engedélyt?', type: 'text', req: true, ph: 'pl. Darus teherautó vezetése' },
+      { k: 'tipus', label: 'Típus', type: 'select', req: true, options: ['Járműhasználat', 'Útlezárás', 'Munkavégzés', 'Eszközhasználat', 'Egyéb'] },
+      { k: 'mikor', label: 'Mikorra', type: 'datetime' },
+      { k: 'body', label: 'Indoklás', type: 'textarea', req: true },
+    ],
+  },
   palyazat: {
     label: 'Ötlet / pályázat', icon: '💡', group: 'otlet', wh: 'palyazatok', decisionWh: 'eredmenyek', color: 0xa855f7, post: 'worker', view: 'all', status: true,
     fields: [
@@ -117,7 +126,7 @@ const EVENT_TYPES = {
 };
 
 // Ha egy webhook-kulcs nincs megadva, ezekre esik vissza.
-const WH_FALLBACK = { toborzas: 'utinfo', tickets: 'log', projektek: 'log', eredmenyek: 'palyazatok' };
+const WH_FALLBACK = { toborzas: 'utinfo', tickets: 'log', projektek: 'log', muszaki: 'projektek', eredmenyek: 'palyazatok' };
 
 // ======================================================================
 //  Segédfüggvények
@@ -1101,7 +1110,7 @@ async function handleJoinProject(req, env, ctx) {
   if (await one(env, `SELECT id FROM projekt_join_requests WHERE project_id=?1 AND user_id=?2 AND status='pending'`, p.id, user.id)) fail(409, 'Már elküldted a kérelmet.');
   await run(env, `INSERT INTO projekt_join_requests (project_id, user_id, username, status, created_at) VALUES (?1,?2,?3,'pending',?4)`,
     p.id, user.id, user.username, Date.now());
-  ctx.waitUntil(whSend(env, 'projektek', {
+  ctx.waitUntil(whSend(env, 'muszaki', {
     title: '📋 Csatlakozási kérelem', color: 0xf59e0b, description: `**${user.username}** csatlakozna ehhez: **${p.name}**`,
     footer: brandFooter(env), timestamp: new Date().toISOString(),
   }));
@@ -1125,7 +1134,7 @@ async function handleJoinDecision(req, env, ctx, accept) {
   const stmts = [env.DB.prepare('UPDATE projekt_join_requests SET status=?1 WHERE id=?2').bind(accept ? 'accepted' : 'rejected', r.id)];
   if (accept) stmts.push(env.DB.prepare('INSERT INTO projekt_tagok (project_id, user_id, username, joined_at) VALUES (?1,?2,?3,?4)').bind(p.id, r.user_id, r.username, Date.now()));
   await env.DB.batch(stmts);
-  ctx.waitUntil(whSend(env, 'projektek', {
+  ctx.waitUntil(whSend(env, 'muszaki', {
     title: accept ? '✅ Csatlakozás elfogadva' : '❌ Csatlakozás elutasítva', color: accept ? 0x22c55e : 0xdc2626,
     description: `**${r.username}** → **${p.name}**\nDöntött: ${user.username}`, footer: brandFooter(env), timestamp: new Date().toISOString(),
   }));
