@@ -9,6 +9,9 @@ keep_vars = true
 [vars]
 SITE_URL = "https://ladanyidaniel.github.io/mk-mernokseg"
 ADMINS = "daniell5818"
+# Discord szerver és az alkalmazás nyilvános kulcsa (nem titkos; a slash parancsok aláírásának ellenőrzéséhez)
+GUILD_ID = "1490847851075469334"
+DISCORD_PUBLIC_KEY = "90445a750c3d0de8b44bdf574001518536cb30228555eff392260c87b6a6f12d"
 
 [[d1_databases]]
 binding = "DB"

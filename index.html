@@ -9,8 +9,8 @@
   <meta property="og:description" content="Élő útinfo, oktatások és toborzás egy helyen.">
   <meta property="og:image" content="assets/img/ejszakai-muszak.jpg">
   <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/mk.css?v=4">
-  <script src="assets/js/mk.js?v=4"></script>
+  <link rel="stylesheet" href="assets/css/mk.css?v=5">
+  <script src="assets/js/mk.js?v=5"></script>
   <style>
     /* ── Nyitó rész: bal oldalt bemutatkozás, jobb oldalt az élő Útinfo tábla ── */
     .hero { padding: 56px 0 40px; }
@@ -43,13 +43,13 @@
     .block-head { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 20px; flex-wrap: wrap; }
     .block-head p { margin: 0; color: var(--aszfalt-2); max-width: 60ch; }
     .filters { display: flex; gap: 6px; }
-    .filters button { font: 600 .9rem var(--font); padding: 7px 14px; border-radius: 999px; border: 1.5px solid var(--beton-3); background: #fff; cursor: pointer; color: var(--aszfalt); }
-    .filters button[aria-pressed="true"] { background: var(--aszfalt); border-color: var(--aszfalt); color: #fff; }
+    .filters button { font: 600 .9rem var(--font); padding: 7px 14px; border-radius: 999px; border: 1.5px solid var(--beton-3); background: var(--surface); cursor: pointer; color: var(--aszfalt); }
+    .filters button[aria-pressed="true"] { background: var(--kozut); border-color: var(--kozut); color: #fff; }
 
     /* Eseménysor: dátumblokk – leírás – létszám – gomb */
-    .ev { display: grid; grid-template-columns: 74px 1fr auto; gap: 20px; align-items: center; background: #fff; border: 1px solid var(--beton-3); border-radius: var(--radius); padding: 16px 18px; }
+    .ev { display: grid; grid-template-columns: 74px 1fr auto; gap: 20px; align-items: center; background: var(--surface); border: 1px solid var(--beton-3); border-radius: var(--radius); padding: 16px 18px; }
     .ev + .ev { margin-top: 10px; }
-    .ev .date { text-align: center; border-radius: 8px; background: var(--beton); padding: 8px 0 6px; line-height: 1.05; }
+    .ev .date { text-align: center; border-radius: 8px; background: var(--beton-2); border: 1px solid var(--beton-3); padding: 8px 0 6px; line-height: 1.05; }
     .ev .date b { display: block; font-size: 1.7rem; }
     .ev .date span { font-size: .8rem; text-transform: lowercase; color: var(--aszfalt-2); font-weight: 600; }
     .ev h3 { margin: 0 0 4px; display: flex; gap: 10px; align-items: flex-start; }
@@ -57,7 +57,7 @@
     .ev .desc { margin: 6px 0 0; font-size: .95rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .ev .side { display: grid; gap: 8px; justify-items: end; min-width: 170px; }
     .slots { width: 160px; font-size: .82rem; color: var(--aszfalt-2); }
-    .slots .bar { height: 6px; background: var(--beton); border-radius: 99px; overflow: hidden; margin-top: 4px; }
+    .slots .bar { height: 6px; background: var(--beton-3); border-radius: 99px; overflow: hidden; margin-top: 4px; }
     .slots .bar i { display: block; height: 100%; background: var(--zold); }
     .slots.full .bar i { background: var(--piros); }
     @media (max-width: 700px) {
@@ -71,7 +71,7 @@
 
     /* Csatlakozás: valódi sorrend, ezért számozott */
     .path { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; counter-reset: step; }
-    .path article { background: #fff; border: 1px solid var(--beton-3); border-radius: var(--radius); overflow: hidden; }
+    .path article { background: var(--surface); border: 1px solid var(--beton-3); border-radius: var(--radius); overflow: hidden; }
     .path img { aspect-ratio: 16 / 10; object-fit: cover; object-position: center 30%; width: 100%; }
     .path .txt { padding: 18px 20px 20px; }
     .path h3 { display: flex; gap: 10px; align-items: center; }

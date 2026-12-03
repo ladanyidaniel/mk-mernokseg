@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Segítség – Mezőkovácsházi Mérnökség</title>
   <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/mk.css?v=4">
-  <script src="assets/js/mk.js?v=4"></script>
+  <link rel="stylesheet" href="assets/css/mk.css?v=5">
+  <script src="assets/js/mk.js?v=5"></script>
   <style>
     .page { padding: 44px 0; }
     /* Belépve: ticketek balra (fő tartalom), GYIK jobbra; keskenyen egymás alatt */
@@ -15,7 +15,7 @@
     .grid.guest { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     @media (max-width: 1000px) { .grid, .grid.guest { grid-template-columns: minmax(0, 1fr); } }
     .faq { display: grid; gap: 8px; }
-    .faq details { background: #fff; border: 1px solid var(--beton-3); border-radius: 8px; }
+    .faq details { background: var(--surface); border: 1px solid var(--beton-3); border-radius: 8px; }
     .faq summary { cursor: pointer; padding: 12px 14px; font-weight: 700; }
     .faq details > div { padding: 0 14px 14px; color: var(--aszfalt-2); font-size: .95rem; }
 
@@ -23,23 +23,23 @@
     .desk { display: grid; grid-template-columns: minmax(0, 270px) minmax(0, 1fr); gap: 16px; align-items: start; }
     .desk > * { min-width: 0; }
     .tlist { display: grid; gap: 8px; align-content: start; max-height: min(640px, 75vh); overflow-y: auto; padding: 2px; }
-    .trow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; width: 100%; background: #fff; border: 1.5px solid var(--beton-3); border-radius: 8px; padding: 11px 13px; cursor: pointer; font: inherit; color: inherit; }
+    .trow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; width: 100%; background: var(--surface); border: 1.5px solid var(--beton-3); border-radius: 8px; padding: 11px 13px; cursor: pointer; font: inherit; color: inherit; }
     .trow:hover { border-color: var(--aszfalt-2); }
     .trow[aria-current="true"] { border-color: var(--tabla); box-shadow: 0 0 0 3px rgba(28,79,147,.12); }
     .trow b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .trow .sub { display: block; font-size: .82rem; color: var(--aszfalt-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .conv { display: flex; flex-direction: column; height: min(640px, 75vh); background: #fff; border: 1px solid var(--beton-3); border-radius: var(--radius); overflow: hidden; }
-    .conv-head { padding: 12px 16px; border-bottom: 1px solid var(--beton); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .conv { display: flex; flex-direction: column; height: min(640px, 75vh); background: var(--surface); border: 1px solid var(--beton-3); border-radius: var(--radius); overflow: hidden; }
+    .conv-head { padding: 12px 16px; border-bottom: 1px solid var(--beton-3); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     .conv-head .ttl { flex: 1 1 220px; min-width: 0; }
     .conv-head h3 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
     .conv-head .back { display: none; }
     .msgs { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; background: var(--beton-2); }
-    .msg { max-width: min(78%, 560px); padding: 9px 13px; border-radius: 12px; background: #fff; border: 1px solid var(--beton-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .msg { max-width: min(78%, 560px); padding: 9px 13px; border-radius: 12px; background: var(--surface-hi); border: 1px solid var(--beton-3); white-space: pre-wrap; overflow-wrap: anywhere; }
     .msg.me { align-self: flex-end; background: var(--tabla); color: #fff; border-color: var(--tabla); }
     .msg.staff:not(.me) { border-left: 4px solid var(--kozut); }
     .msg .who { font-size: .76rem; font-weight: 800; opacity: .75; margin-bottom: 2px; }
     .msg.system { align-self: center; background: none; border: 0; font-size: .85rem; color: var(--aszfalt-2); text-align: center; }
-    .composer { display: flex; gap: 10px; padding: 10px; border-top: 1px solid var(--beton); }
+    .composer { display: flex; gap: 10px; padding: 10px; border-top: 1px solid var(--beton-3); }
     .composer textarea { min-height: 46px; height: 46px; }
     /* Keskeny: vagy a lista, vagy a beszélgetés látszik */
     @container (max-width: 640px) {

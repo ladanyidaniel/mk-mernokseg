@@ -5,56 +5,60 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dolgozói panel – Mezőkovácsházi Mérnökség</title>
   <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/mk.css?v=4">
-  <script src="assets/js/mk.js?v=4"></script>
-  <script src="assets/js/discord-editor.js?v=4"></script>
+  <link rel="stylesheet" href="assets/css/mk.css?v=5">
+  <script src="assets/js/mk.js?v=5"></script>
+  <script src="assets/js/discord-editor.js?v=5"></script>
   <style>
-    .app { display: grid; grid-template-columns: 250px 1fr; min-height: calc(100vh - 64px); }
-    .side { background: var(--beton-2); border-right: 1px solid var(--beton-3); padding: 18px 12px 40px; position: sticky; top: 64px; height: calc(100vh - 64px); overflow-y: auto; }
-    .side h4 { font-size: .8rem; color: var(--aszfalt-2); margin: 18px 10px 6px; font-weight: 800; }
-    .side h4:first-child { margin-top: 0; }
-    .side a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; color: var(--aszfalt); text-decoration: none; font-weight: 600; font-size: .95rem; }
-    .side a:hover { background: var(--beton); }
-    .side a[aria-current="page"] { background: var(--aszfalt); color: #fff; }
-    .side a .ic { width: 22px; text-align: center; }
-    .side a .count { margin-left: auto; background: var(--kozut); color: #fff; font-size: .75rem; font-weight: 800; border-radius: 999px; padding: 0 7px; }
-    .content { padding: 32px clamp(18px, 4vw, 48px) 60px; max-width: 980px; width: 100%; }
+    .content { padding: 28px 0 60px; }
     .content h2 { display: flex; align-items: center; gap: 10px; }
     .intro { color: var(--aszfalt-2); margin: -4px 0 22px; max-width: 65ch; }
     .page-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; flex-wrap: wrap; }
     .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 22px; }
-    .stat { background: #fff; border: 1px solid var(--beton-3); border-radius: var(--radius); padding: 14px 16px; text-decoration: none; color: inherit; }
+    .stat { background: var(--surface); border: 1px solid var(--beton-3); border-radius: var(--radius); padding: 14px 16px; text-decoration: none; color: inherit; }
     a.stat:hover { border-color: var(--aszfalt-2); color: inherit; }
     .stat b { display: block; font-size: 1.9rem; line-height: 1.1; }
     .stat span { font-size: .88rem; color: var(--aszfalt-2); }
-    .stat.alert { border-color: var(--kozut); background: #fff6ee; }
+    .stat.alert { border-color: var(--kozut); background: var(--kozut-soft); }
+    .stat small { display: block; font-size: .8rem; color: var(--aszfalt-2); }
+    .stat b.txt { font-size: 1.25rem; padding: 6px 0 2px; color: var(--kozut); }
     .quick { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 24px; }
     .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
     .two .panel + .panel { margin-top: 0; }
     .mini { display: grid; gap: 2px; }
-    .mini a { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--beton); text-decoration: none; color: inherit; }
+    .mini a { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--beton-3); text-decoration: none; color: inherit; }
     .mini a:last-child { border-bottom: 0; }
     .mini .t { font-weight: 700; }
     .mini .badge { align-self: center; }
     .toolbar { display: flex; gap: 10px; align-items: center; margin: 0 0 12px; flex-wrap: wrap; }
     .toolbar label { font-size: .9rem; display: flex; gap: 6px; align-items: center; }
     .toolbar input[type=checkbox] { width: auto; }
-    table.users { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--beton-3); border-radius: var(--radius); overflow: hidden; }
+    table.users { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--beton-3); border-radius: var(--radius); overflow: hidden; }
     table.users th, table.users td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--beton); font-size: .95rem; }
     table.users th { background: var(--beton-2); font-size: .85rem; color: var(--aszfalt-2); }
     table.users td.u { display: flex; gap: 10px; align-items: center; font-weight: 700; }
     table.users select { width: auto; padding: 6px 8px; }
-    .proj { background: #fff; border: 1px solid var(--beton-3); border-radius: var(--radius); padding: 18px; }
+    .proj { background: var(--surface); border: 1px solid var(--beton-3); border-radius: var(--radius); padding: 18px; }
     .proj + .proj { margin-top: 12px; }
     .proj h3 { margin-bottom: 4px; }
-    .proj .members { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--beton); display: grid; gap: 8px; }
+    .proj .members { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--beton-3); display: grid; gap: 8px; }
     .proj .mrow { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
     .no-access { max-width: 520px; margin: 80px auto; text-align: center; padding: 0 20px; }
-    .mobile-nav { display: none; }
+    .seg { display: inline-flex; background: var(--beton-2); border: 1px solid var(--beton-3); border-radius: 10px; padding: 3px; gap: 2px; }
+    .seg button { background: none; border: 0; color: var(--aszfalt-2); font: 700 .9rem var(--font); padding: 7px 14px; border-radius: 8px; cursor: pointer; }
+    .seg button[aria-pressed="true"] { background: var(--surface-hi); color: var(--aszfalt); }
+    .qty { font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .qty small { font-size: .8rem; font-weight: 600; color: var(--aszfalt-2); margin-left: 4px; }
+    .rowbtns { display: flex; gap: 6px; padding: 6px 10px; justify-content: flex-end; flex-wrap: wrap; }
+    .quickamt { display: flex; gap: 6px; flex-wrap: wrap; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+    .cards .panel + .panel { margin-top: 0; }
+    .guild { display: flex; gap: 14px; align-items: center; }
+    .guild img, .guild .gi { width: 56px; height: 56px; border-radius: 16px; background: var(--tabla); display: grid; place-items: center; font-weight: 800; font-size: 1.4rem; color: #fff; }
+    .steps { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; }
+    code.cp { background: var(--beton-2); border: 1px solid var(--beton-3); padding: 2px 6px; border-radius: 6px; font-size: .85rem; word-break: break-all; }
+    .cmdlist { display: grid; gap: 6px; font-size: .92rem; }
+    .cmdlist code { color: var(--kozut); font-weight: 700; }
     @media (max-width: 860px) {
-      .app { grid-template-columns: 1fr; }
-      .side { display: none; }
-      .mobile-nav { display: block; padding: 12px 18px 0; }
       .two { grid-template-columns: 1fr; }
       table.users .hide-sm { display: none; }
     }
@@ -90,28 +94,63 @@ const INTRO = {
 };
 
 // ── Navigáció ───────────────────────────────────────────────────────
-function navGroups() {
-  const k = META.kinds;
-  const byGroup = g => Object.entries(k).filter(([, d]) => d.group === g).map(([id, d]) => [id, d.icon, d.label]);
-  const groups = [
-    ['', [['attekintes', '🏠', 'Áttekintés']]],
-    ['Hírfolyam', byGroup('feed')],
-    ['Naplók', byGroup('naplo')],
-    ['Kérelmek', [...byGroup('kerelem'), ...byGroup('otlet')]],
-    ['Csapat', [['projektek', '📁', 'Projektek']]],
+function navModel() {
+  const by = g => Object.entries(META.kinds).filter(([, d]) => d.group === g).map(([id, d]) => ({ id, ic: d.icon, label: d.label }));
+  const m = [
+    { id: 'attekintes', ic: '🏠', label: 'Áttekintés' },
+    { label: 'Hírek', ic: '📰', items: by('feed') },
+    { label: 'Naplók', ic: '📓', items: by('naplo') },
+    { label: 'Kérelmek', ic: '📝', items: [...by('kerelem'), ...by('otlet')] },
+    { id: 'radio', ic: '📻', label: 'Rádió' },
+    { id: 'raktar', ic: '📦', label: 'Raktár', count: STATS.low_stock },
+    { id: 'projektek', ic: '📁', label: 'Projektek' },
   ];
-  if (USER.isStaff) groups.push(['Vezetés', [['jovahagyas', '✅', 'Jóváhagyások'], ['esemenyek', '📅', 'Események'], ['felhasznalok', '👥', 'Felhasználók']]]);
-  return groups;
+  if (USER.isStaff) m.push({ label: 'Vezetés', ic: '⭐', count: STATS.pending_requests, items: [
+    { id: 'jovahagyas', ic: '✅', label: 'Jóváhagyások', count: STATS.pending_requests },
+    { id: 'esemenyek', ic: '📅', label: 'Események' },
+    { id: 'discord', ic: '🤖', label: 'Discord és bot' },
+  ] });
+  return m;
 }
 
+let openMenu = null;
+function closeMenu() { openMenu?.menu.remove(); openMenu?.btn.setAttribute('aria-expanded', 'false'); openMenu = null; }
+
 function renderNav(active) {
-  const side = document.getElementById('side');
-  side.innerHTML = navGroups().map(([title, items]) => `
-    ${title ? `<h4>${title}</h4>` : ''}
-    ${items.map(([id, ic, label]) => `<a href="#${id}" ${id === active ? 'aria-current="page"' : ''}><span class="ic">${ic}</span>${label}${id === 'jovahagyas' && STATS.pending_requests ? `<span class="count">${STATS.pending_requests}</span>` : ''}</a>`).join('')}`).join('');
-  const sel = document.getElementById('mnav');
-  sel.innerHTML = navGroups().flatMap(([, items]) => items).map(([id, ic, label]) => `<option value="${id}" ${id === active ? 'selected' : ''}>${ic} ${label}</option>`).join('');
+  closeMenu();
+  const cnt = n => n ? `<span class="count">${n}</span>` : '';
+  document.getElementById('subnav').innerHTML = navModel().map((it, i) => it.items
+    ? `<div class="dd ${it.items.some(x => x.id === active) ? 'active' : ''}"><button type="button" aria-haspopup="true" aria-expanded="false" data-dd="${i}">${it.ic} ${it.label}${cnt(it.count)} <span aria-hidden="true">▾</span></button></div>`
+    : `<a class="tab" href="#${it.id}" ${it.id === active ? 'aria-current="page"' : ''}>${it.ic} ${it.label}${cnt(it.count)}</a>`).join('');
 }
+
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-dd]');
+  if (btn) {
+    const same = openMenu?.btn === btn;
+    closeMenu();
+    if (same) return;
+    const it = navModel()[btn.dataset.dd];
+    const active = location.hash.slice(1) || 'attekintes';
+    const menu = document.createElement('div');
+    menu.className = 'dd-menu';
+    menu.setAttribute('role', 'menu');
+    menu.innerHTML = it.items.map(x => `<a role="menuitem" href="#${x.id}" ${x.id === active ? 'aria-current="page"' : ''}><span class="ic">${x.ic}</span>${esc(x.label)}${x.count ? ` <span class="badge pending" style="margin-left:auto">${x.count}</span>` : ''}</a>`).join('');
+    document.body.appendChild(menu);
+    const r = btn.getBoundingClientRect();
+    menu.style.top = `${r.bottom + 6}px`;
+    menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8))}px`;
+    btn.setAttribute('aria-expanded', 'true');
+    openMenu = { btn, menu };
+    menu.querySelector('a')?.focus();
+    return;
+  }
+  if (openMenu && !e.target.closest('.dd-menu')) closeMenu();
+  if (e.target.closest('.dd-menu a')) closeMenu();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && openMenu) { const b = openMenu.btn; closeMenu(); b.focus(); } });
+addEventListener('scroll', () => openMenu && closeMenu(), { passive: true });
+addEventListener('resize', () => openMenu && closeMenu());
 
 function route() {
   const page = location.hash.slice(1) || 'attekintes';
@@ -123,7 +162,10 @@ function route() {
   if (page === 'projektek') return pageProjects(main);
   if (page === 'jovahagyas' && USER.isStaff) return pageApprovals(main);
   if (page === 'esemenyek' && USER.isStaff) return pageEvents(main);
-  if (page === 'felhasznalok' && USER.isStaff) return pageUsers(main);
+  if (page === 'felhasznalok') { location.replace('#radio'); return; }
+  if (page === 'radio') return pageRadio(main);
+  if (page === 'raktar') return pageRaktar(main);
+  if (page === 'discord' && USER.isStaff) return pageDiscord(main);
   if (META.kinds[page]) return pageKind(main, page);
   main.innerHTML = '<div class="empty"><strong>Ez az oldal nem létezik.</strong><a href="#attekintes">Vissza az áttekintéshez</a></div>';
 }
@@ -356,6 +398,8 @@ async function pageOverview(main) {
       <a class="btn ghost" href="#tankolas">Tankolás</a>
       <a class="btn ghost" href="#jelentes">Jelentés</a>
       <a class="btn ghost" href="#szabadsag">Szabadság kérése</a>
+      <a class="btn ghost" href="#raktar">Kivét a raktárból</a>
+      <a class="btn ghost" href="#radio">Rádiólista</a>
     </div>
     <div class="two">
       <section class="panel"><h3>Friss a hírfolyamban</h3><div class="mini" id="feed"><div class="skeleton"></div></div></section>
@@ -368,10 +412,13 @@ async function pageOverview(main) {
     ['', s.my_posts, 'bejegyzésem', '#szolgalati'],
     ['', s.my_pending, 'elbírálásra váró kérelmem', '#szabadsag'],
     ['', s.my_projects, 'projektem', '#projektek'],
+    ['radio', s.my_callsign, 'a rádióm', '#radio'],
+    ['alert', s.low_stock, 'tétel fogyóban a raktárban', '#raktar'],
   ];
   if (USER.isStaff) tiles.unshift(['alert', s.pending_requests, 'jóváhagyásra vár', '#jovahagyas'], ['', s.open_tickets, 'nyitott ticket', 'chat.html']);
-  document.getElementById('stats').innerHTML = tiles.map(([cls, n, label, href]) =>
-    `<a class="stat ${cls === 'alert' && n ? 'alert' : ''}" href="${href}"><b>${n ?? 0}</b><span>${label}</span></a>`).join('');
+  document.getElementById('stats').innerHTML = tiles.map(([cls, n, label, href]) => cls === 'radio'
+    ? `<a class="stat" href="${href}"><b class="txt">${esc(n || 'Nincs még')}</b><span>${label}</span></a>`
+    : `<a class="stat ${cls === 'alert' && n ? 'alert' : ''}" href="${href}"><b>${n ?? 0}</b><span>${label}</span></a>`).join('');
 
   const mini = (el, rows, emptyTxt) => { el.innerHTML = rows.length ? rows.join('') : `<p class="muted" style="margin:0">${emptyTxt}</p>`; };
   api('/posts?limit=40').then(all => {
@@ -476,44 +523,6 @@ async function pageEvents(main) {
   load();
 }
 
-async function pageUsers(main) {
-  main.innerHTML = `<h2>👥 Felhasználók</h2>
-    <p class="intro">Aki egyszer belépett Discorddal, megjelenik itt. Toborzás után állítsd be dolgozónak, így eléri a panelt.${USER.isAdmin ? '' : ' Supervisort csak admin nevezhet ki.'}</p>
-    <div class="toolbar"><input type="search" id="q" placeholder="Keresés név alapján" style="max-width:280px"></div>
-    <div id="tbl"><div class="skeleton"></div></div>`;
-  let users = [];
-  const roleOf = u => u.is_admin ? 'admin' : u.is_supervisor ? 'supervisor' : u.is_worker ? 'worker' : 'none';
-  function render() {
-    const q = document.getElementById('q').value.toLowerCase();
-    const rows = users.filter(u => (u.discord_username || '').toLowerCase().includes(q));
-    document.getElementById('tbl').innerHTML = `<table class="users"><thead><tr><th>Név</th><th>Szerepkör</th><th class="hide-sm">Utoljára belépett</th></tr></thead><tbody>
-      ${rows.map(u => {
-        const r = roleOf(u);
-        const locked = r === 'admin' || (!USER.isAdmin && r === 'supervisor') || u.id === USER.id;
-        return `<tr><td class="u">${avatar({ id: u.id, avatar: u.avatar, username: u.discord_username })}${esc(u.discord_username)}</td>
-          <td>${locked ? `<span class="badge ${r === 'admin' ? '' : 'blue'}">${{ admin: 'Admin', supervisor: 'Supervisor', worker: 'Dolgozó', none: 'Vendég' }[r]}</span>`
-            : `<select data-uid="${u.id}" aria-label="${esc(u.discord_username)} szerepköre">
-                <option value="none" ${r === 'none' ? 'selected' : ''}>Vendég</option>
-                <option value="worker" ${r === 'worker' ? 'selected' : ''}>Dolgozó</option>
-                ${USER.isAdmin ? `<option value="supervisor" ${r === 'supervisor' ? 'selected' : ''}>Supervisor</option>` : ''}
-              </select>`}</td>
-          <td class="hide-sm muted">${u.last_login ? fmt.ago(u.last_login) : '–'}</td></tr>`;
-      }).join('')}</tbody></table>`;
-  }
-  try { users = await api('/admin/users'); } catch (err) { document.getElementById('tbl').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
-  render();
-  document.getElementById('q').oninput = render;
-  document.getElementById('tbl').onchange = async e => {
-    const s = e.target.closest('select[data-uid]'); if (!s) return;
-    const u = users.find(x => x.id === s.dataset.uid);
-    try {
-      await api('/admin/role', { method: 'POST', body: { user_id: u.id, role: s.value } });
-      u.is_supervisor = s.value === 'supervisor' ? 1 : 0; u.is_worker = s.value === 'none' ? 0 : 1;
-      toast(`${u.discord_username}: ${s.options[s.selectedIndex].text}.`);
-    } catch (err) { toast(err.message, 'err'); render(); }
-  };
-}
-
 async function pageProjects(main) {
   main.innerHTML = `
     <div class="page-head"><h2>📁 Projektek</h2>${USER.isStaff ? '<button class="btn" id="newProj">Új projekt</button>' : ''}</div>
@@ -585,6 +594,436 @@ async function pageProjects(main) {
   load();
 }
 
+// ── Rádió és állomány (táblázat) ─────────────────────────────────────
+async function pageRadio(main) {
+  const staff = USER.isStaff;
+  main.innerHTML = `
+    <div class="page-head"><div><h2>📻 Rádió és állomány</h2>
+      <p class="intro">Ki melyik rádión van, mi a neve és a beosztása. ${staff ? 'Kattints egy cellába és írd át, az Enter vagy a kattintás máshová ment. A Discordon is frissül a rádiólista' + '' : 'A listát a vezetőség szerkeszti.'}</p></div>
+      <div class="form-actions">
+        ${staff ? '<button class="btn ghost sm" id="colsBtn">⚙️ Oszlopok</button><button class="btn ghost sm" id="importBtn">👥 Tagok importálása Discordról</button>' : ''}
+        <button class="btn ghost sm" id="csvBtn">⬇️ CSV</button>
+      </div></div>
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="Keresés: név, rádió, beosztás…" aria-label="Keresés">
+      <select id="fPos" aria-label="Beosztás szerint"><option value="">Minden beosztás</option></select>
+      <label><input type="checkbox" id="onlyRadio"> csak akinek van rádiója</label>
+      <label><input type="checkbox" id="onlyGuild"> csak a szerveren lévők</label>
+      <span class="grow"></span><span class="small muted" id="cnt"></span>
+    </div>
+    <div id="hint"></div>
+    <div class="sheet-wrap"><table class="sheet" id="sheet"><tbody><tr><td><div class="cell"><span class="spinner"></span></div></td></tr></tbody></table></div>
+    <datalist id="posList"></datalist>`;
+  let data = null;
+  let sort = { k: 'callsign', dir: 1 };
+  const ROLE = { admin: 'Admin', supervisor: 'Supervisor', worker: 'Dolgozó', none: 'Vendég' };
+  const nat = (a, b) => String(a || '').localeCompare(String(b || ''), 'hu', { numeric: true, sensitivity: 'base' });
+
+  function cols() {
+    return [
+      { k: 'who', label: 'Discord' },
+      { k: 'rp_name', label: 'Név', edit: true, ph: 'pl. Hersonic Dániel' },
+      { k: 'callsign', label: 'Rádió', edit: true, ph: 'pl. Mérnök 001' },
+      { k: 'position', label: 'Beosztás', edit: true, ph: 'pl. Útellenőr', list: 'posList' },
+      ...data.columns.map(c => ({ k: 'x:' + c.key, label: c.label, edit: true })),
+      ...(staff ? [{ k: 'note', label: 'Megjegyzés', edit: true, ph: 'csak a vezetőség látja' }, { k: 'role', label: 'Szerepkör' }] : []),
+      { k: 'status', label: 'Állapot' },
+    ];
+  }
+  const val = (r, k) => k.startsWith('x:') ? (r.extra?.[k.slice(2)] || '') : k === 'who' ? (r.display_name || r.discord_username) : k === 'status' ? (r.in_guild ? 1 : 0) + (r.has_account ? 2 : 0) : r[k];
+
+  function rows() {
+    const q = document.getElementById('q').value.trim().toLowerCase();
+    const pos = document.getElementById('fPos').value;
+    const onlyRadio = document.getElementById('onlyRadio').checked;
+    const onlyGuild = document.getElementById('onlyGuild').checked;
+    let list = data.rows.filter(r =>
+      (!q || [r.rp_name, r.callsign, r.position, r.discord_username, r.display_name, ...Object.values(r.extra || {})].some(v => String(v || '').toLowerCase().includes(q))) &&
+      (!pos || r.position === pos) && (!onlyRadio || r.callsign) && (!onlyGuild || r.in_guild));
+    list.sort((a, b) => {
+      const va = val(a, sort.k), vb = val(b, sort.k);
+      if (sort.k === 'callsign') { if (!va !== !vb) return va ? -1 : 1; }
+      return nat(va, vb) * sort.dir;
+    });
+    return list;
+  }
+
+  function cell(r, c) {
+    const v = val(r, c.k);
+    if (c.k === 'who') return `<td><div class="cell who">${avatar({ id: r.discord_id, avatar: r.avatar, username: r.discord_username }, 30)}<span><b>${esc(r.display_name || r.discord_username)}</b><small>${esc(r.discord_username)}</small></span></div></td>`;
+    if (c.k === 'status') return `<td><div class="cell small nowrap" title="${r.in_guild ? 'Fent van a Discord szerveren' : 'Nincs fent a Discord szerveren'}${r.has_account ? ', és belépett a weboldalra' : ''}"><span class="dot ${r.in_guild ? 'on' : ''}"></span>${r.in_guild ? 'Discordon' : 'Nincs fent'}${r.has_account ? ' <span aria-label="weboldal-fiók">🌐</span>' : ''}</div></td>`;
+    if (c.k === 'role') {
+      if (!r.has_account) return `<td><div class="cell small muted" title="Még nem lépett be a weboldalra">Nem lépett be</div></td>`;
+      const locked = r.role === 'admin' || (!USER.isAdmin && r.role === 'supervisor') || r.discord_id === USER.id;
+      if (locked) return `<td><div class="cell"><span class="badge ${r.role === 'admin' ? '' : 'blue'}">${ROLE[r.role]}</span></div></td>`;
+      return `<td><select class="cell-in" data-role="${r.discord_id}" aria-label="${esc(r.discord_username)} szerepköre">
+        ${['none', 'worker', ...(USER.isAdmin ? ['supervisor'] : [])].map(x => `<option value="${x}" ${r.role === x ? 'selected' : ''}>${ROLE[x]}</option>`).join('')}</select></td>`;
+    }
+    const cls = c.k === 'callsign' ? 'callsign' : '';
+    if (!staff || !c.edit) return `<td class="${cls}"><div class="cell">${esc(v || '—')}</div></td>`;
+    return `<td class="${cls}"><input class="cell-in" data-id="${r.discord_id}" data-k="${c.k}" value="${esc(v || '')}" placeholder="${esc(c.ph || '')}" ${c.list ? `list="${c.list}"` : ''} maxlength="${c.k === 'note' ? 500 : 80}" aria-label="${esc(c.label)}: ${esc(r.discord_username)}"></td>`;
+  }
+
+  function render() {
+    const cs = cols();
+    const list = rows();
+    document.getElementById('cnt').textContent = `${list.length} / ${data.rows.length} fő · ${data.rows.filter(r => r.callsign).length} rádió`;
+    document.getElementById('sheet').innerHTML = `
+      <thead><tr>${cs.map(c => `<th class="${c.k === 'role' ? '' : 'sortable'}" data-sort="${c.k}">${esc(c.label)}${sort.k === c.k ? `<span class="arrow">${sort.dir > 0 ? '▲' : '▼'}</span>` : ''}</th>`).join('')}</tr></thead>
+      <tbody>${list.map(r => `<tr data-row="${r.discord_id}">${cs.map(c => cell(r, c)).join('')}</tr>`).join('') ||
+        `<tr><td colspan="${cs.length}"><div class="cell muted">${data.rows.length ? 'Nincs találat.' : 'Még üres a lista. ' + (staff ? 'Importáld a Discord szerver tagjait a jobb felső gombbal.' : '')}</div></td></tr>`}</tbody>`;
+  }
+
+  async function load() {
+    try { data = await api('/roster'); } catch (err) { document.getElementById('sheet').innerHTML = `<tbody><tr><td><div class="cell">${esc(err.message)}</div></td></tr></tbody>`; return; }
+    const fp = document.getElementById('fPos'), cur = fp.value;
+    fp.innerHTML = '<option value="">Minden beosztás</option>' + data.positions.map(p => `<option ${p === cur ? 'selected' : ''}>${esc(p)}</option>`).join('');
+    document.getElementById('posList').innerHTML = data.positions.map(p => `<option value="${esc(p)}">`).join('');
+    document.getElementById('hint').innerHTML = staff && !data.botReady
+      ? `<div class="callout blue" style="margin-bottom:12px"><span>🤖</span><span>A bot még nincs bekötve, ezért a becenevek és a tagimport nem működnek. A rádiólista ettől még kimegy a Discordra. ${USER.isAdmin ? '<a href="#discord">Bot beállítása</a>' : ''}</span></div>` : '';
+    render();
+  }
+
+  const sheet = document.getElementById('sheet');
+  sheet.addEventListener('click', e => {
+    const th = e.target.closest('th[data-sort]');
+    if (!th || !th.classList.contains('sortable')) return;
+    sort = sort.k === th.dataset.sort ? { k: sort.k, dir: -sort.dir } : { k: th.dataset.sort, dir: 1 };
+    render();
+  });
+  sheet.addEventListener('keydown', e => {
+    const inp = e.target.closest('input.cell-in');
+    if (!inp) return;
+    if (e.key === 'Escape') { inp.value = inp.defaultValue; inp.blur(); }
+    if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const tr = inp.closest('tr');
+      const next = (e.key === 'ArrowUp' ? tr.previousElementSibling : tr.nextElementSibling)?.querySelector(`input[data-k="${inp.dataset.k}"]`);
+      if (next) next.focus(); else inp.blur();
+    }
+  });
+  sheet.addEventListener('change', async e => {
+    const sel = e.target.closest('select[data-role]');
+    if (sel) {
+      const r = data.rows.find(x => x.discord_id === sel.dataset.role);
+      try {
+        const res = await api('/admin/role', { method: 'POST', body: { user_id: r.discord_id, role: sel.value } });
+        r.role = sel.value;
+        sel.closest('td').classList.add('saved');
+        if (res.discord?.ok === false) toast('Elmentve, de a Discord-rang nem frissült: ' + res.discord.error, 'warn');
+        else toast(`${r.discord_username}: ${ROLE[sel.value]}.`);
+      } catch (err) { toast(err.message, 'err'); sel.value = r.role; }
+      return;
+    }
+    const inp = e.target.closest('input.cell-in');
+    if (!inp) return;
+    const r = data.rows.find(x => x.discord_id === inp.dataset.id);
+    const k = inp.dataset.k, v = inp.value.trim();
+    const body = { discord_id: r.discord_id };
+    if (k.startsWith('x:')) body.extra = { [k.slice(2)]: v }; else body[k] = v;
+    const td = inp.closest('td');
+    td.classList.remove('saved', 'err');
+    try {
+      const res = await api('/roster/update', { method: 'POST', body });
+      if (k.startsWith('x:')) r.extra = { ...r.extra, [k.slice(2)]: v }; else r[k] = v;
+      inp.defaultValue = v;
+      void td.offsetWidth; td.classList.add('saved');
+      if (res.nick?.ok === false) toast('Mentve, de a Discord-becenév nem változott: ' + res.nick.error, 'warn');
+      if (k === 'position' && v && !data.positions.includes(v)) { data.positions.push(v); document.getElementById('posList').insertAdjacentHTML('beforeend', `<option value="${esc(v)}">`); }
+    } catch (err) {
+      td.classList.add('err'); toast(err.message, 'err'); inp.value = inp.defaultValue;
+    }
+  });
+  ['q', 'fPos', 'onlyRadio', 'onlyGuild'].forEach(id => document.getElementById(id).addEventListener('input', render));
+
+  document.getElementById('csvBtn').onclick = () => {
+    const cs = cols().filter(c => c.k !== 'role');
+    const q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
+    const lines = [['Discord felhasználónév', ...cs.slice(1).map(c => c.label)].map(q).join(';'),
+      ...rows().map(r => [r.discord_username, ...cs.slice(1).map(c => c.k === 'status' ? (r.in_guild ? 'Discordon' : 'Nincs a szerveren') : val(r, c.k))].map(q).join(';'))];
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    a.download = `radiolista_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+  };
+  document.getElementById('importBtn')?.addEventListener('click', async e => {
+    const b = e.currentTarget; b.disabled = true; b.innerHTML = '<span class="spinner"></span> Importálás…';
+    try { const r = await api('/discord/import', { method: 'POST' }); toast(`Betöltve: ${r.total} tag, ebből ${r.added} új.`); await load(); }
+    catch (err) { toast(err.message, 'err'); }
+    b.disabled = false; b.textContent = '👥 Tagok importálása Discordról';
+  });
+  document.getElementById('colsBtn')?.addEventListener('click', () => {
+    const rowHtml = (c = {}) => `<div class="mrow" style="display:flex;gap:8px;margin-bottom:8px"><input data-col="${esc(c.key || '')}" value="${esc(c.label || '')}" placeholder="Oszlop neve, pl. Jármű" maxlength="40"><button type="button" class="btn ghost sm" data-delcol aria-label="Oszlop törlése">✕</button></div>`;
+    openDialog('Saját oszlopok', `<form class="form" id="colForm">
+      <p class="muted small" style="margin:0">A Név, Rádió és Beosztás mindig megvan. Itt továbbiakat adhatsz hozzá (max. 12), pl. Jármű, Műszak, Telefonszám (RP).</p>
+      <div id="colRows">${data.columns.map(rowHtml).join('')}</div>
+      <button type="button" class="linkbtn" id="addCol">+ Oszlop hozzáadása</button>
+      <div class="form-actions"><button class="btn">Mentés</button><span class="small muted">Oszlop törlésekor a benne lévő adatok elrejtődnek.</span></div></form>`);
+    const box = document.getElementById('colRows');
+    document.getElementById('addCol').onclick = () => { box.insertAdjacentHTML('beforeend', rowHtml()); box.lastElementChild.querySelector('input').focus(); };
+    box.onclick = ev => { if (ev.target.closest('[data-delcol]')) ev.target.closest('.mrow').remove(); };
+    document.getElementById('colForm').onsubmit = async ev => {
+      ev.preventDefault();
+      const columns = [...box.querySelectorAll('input')].map(i => ({ key: i.dataset.col || undefined, label: i.value.trim() })).filter(c => c.label);
+      try { await api('/roster/columns', { method: 'POST', body: { columns } }); dlg.close(); toast('Oszlopok mentve.'); load(); }
+      catch (err) { toast(err.message, 'err'); }
+    };
+  });
+  load();
+}
+
+// ── Raktár ────────────────────────────────────────────────────────────
+async function pageRaktar(main) {
+  const staff = USER.isStaff;
+  main.innerHTML = `
+    <div class="page-head"><div><h2>📦 Raktár</h2>
+      <p class="intro">Itt látod, miből mennyi van. Kivenni bárki tud, de csak annyit, amennyi van. Minden mozgás naplózva van, és kimegy a Discord tároló csatornájára.</p></div>
+      <div class="form-actions"><div class="seg" role="group" aria-label="Nézet"><button aria-pressed="true" data-view="stock">Készlet</button><button aria-pressed="false" data-view="log">Napló</button></div>
+      ${staff ? '<button class="btn sm" id="newItem">+ Új tárgy</button>' : ''}</div></div>
+    <div id="rkBody"></div>`;
+  let data = null, view = 'stock';
+  const unit = i => i.unit || 'db';
+  const q = n => Number(n).toLocaleString('hu-HU', { maximumFractionDigits: 2 });
+  const state = i => i.qty <= 0 ? ['rejected', 'Elfogyott'] : i.qty <= i.min_qty ? ['pending', 'Fogyóban'] : ['approved', 'Van'];
+  const TYPE = { in: ['approved', '📥 Bevét'], out: ['rejected', '📤 Kivét'], set: ['blue', '📋 Leltár'], create: ['blue', '🆕 Új tárgy'], delete: ['', '🗑️ Törölve'] };
+
+  async function load() {
+    try { data = await api('/raktar'); } catch (err) { document.getElementById('rkBody').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+    view === 'stock' ? renderStock() : renderLog();
+  }
+
+  function renderStock() {
+    const body = document.getElementById('rkBody');
+    const low = data.items.filter(i => i.qty <= i.min_qty).length;
+    body.innerHTML = `
+      <div class="toolbar"><input type="search" id="rq" placeholder="Keresés a raktárban…" aria-label="Keresés">
+        <select id="rcat" aria-label="Kategória"><option value="">Minden kategória</option>${data.categories.map(c => `<option>${esc(c)}</option>`).join('')}</select>
+        <label><input type="checkbox" id="rlow"> csak a fogyóban lévők</label><span class="grow"></span>
+        <span class="small muted">${data.items.length} tétel${low ? ` · <b style="color:var(--sarga)">${low} fogyóban</b>` : ''}</span></div>
+      <div class="sheet-wrap"><table class="sheet"><thead><tr><th>Tárgy</th><th>Kategória</th><th class="num">Készlet</th><th class="num">Minimum</th><th>Állapot</th><th style="text-align:right">Műveletek</th></tr></thead><tbody id="rkRows"></tbody></table></div>`;
+    const draw = () => {
+      const s = document.getElementById('rq').value.toLowerCase(), cat = document.getElementById('rcat').value, onlyLow = document.getElementById('rlow').checked;
+      const list = data.items.filter(i => (!s || i.name.toLowerCase().includes(s) || (i.note || '').toLowerCase().includes(s)) && (!cat || i.category === cat) && (!onlyLow || i.qty <= i.min_qty));
+      document.getElementById('rkRows').innerHTML = list.map(i => {
+        const [cls, lbl] = state(i);
+        return `<tr data-item="${i.id}">
+          <td><div class="cell" style="display:block"><b>${esc(i.name)}</b>${i.note ? `<div class="small muted">${esc(i.note)}</div>` : ''}</div></td>
+          <td><div class="cell">${esc(i.category || '—')}</div></td>
+          <td><div class="cell num"><span class="qty">${q(i.qty)}<small>${esc(unit(i))}</small></span></div></td>
+          <td><div class="cell num muted">${q(i.min_qty)}</div></td>
+          <td><div class="cell"><span class="badge ${cls}">${lbl}</span></div></td>
+          <td><div class="rowbtns">
+            <button class="btn sm" data-mv="out" ${i.qty <= 0 ? 'disabled' : ''}>Kivét</button>
+            ${staff ? `<button class="btn green sm" data-mv="in">Bevét</button><button class="btn ghost sm" data-act="more" aria-label="További műveletek">⋯</button>` : `<button class="btn ghost sm" data-act="log">Napló</button>`}
+          </div></td></tr>`;
+      }).join('') || `<tr><td colspan="6"><div class="cell muted">${data.items.length ? 'Nincs találat.' : 'Még üres a raktár. ' + (staff ? 'Vegyél fel tárgyakat az „Új tárgy” gombbal.' : '')}</div></td></tr>`;
+    };
+    ['rq', 'rcat', 'rlow'].forEach(id => document.getElementById(id).addEventListener('input', draw));
+    draw();
+  }
+
+  async function renderLog(itemId = '') {
+    const body = document.getElementById('rkBody');
+    body.innerHTML = `<div class="toolbar"><select id="lgItem" aria-label="Tárgy"><option value="">Minden tárgy</option>${data.items.map(i => `<option value="${i.id}" ${i.id === itemId ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</select>
+      <select id="lgType" aria-label="Művelet"><option value="">Minden művelet</option>${Object.entries(TYPE).map(([k, v]) => `<option value="${k}">${v[1]}</option>`).join('')}</select></div>
+      <div class="sheet-wrap"><table class="sheet"><thead><tr><th>Időpont</th><th>Tárgy</th><th>Művelet</th><th class="num">Mennyiség</th><th class="num">Készlet utána</th><th>Ki</th><th>Megjegyzés</th></tr></thead><tbody id="lgRows"><tr><td colspan="7"><div class="cell"><span class="spinner"></span></div></td></tr></tbody></table></div>`;
+    let logs = [];
+    const draw = () => {
+      const t = document.getElementById('lgType').value;
+      const list = logs.filter(l => !t || l.type === t);
+      document.getElementById('lgRows').innerHTML = list.map(l => {
+        const [cls, lbl] = TYPE[l.type] || ['', l.type];
+        const it = data.items.find(i => i.id === l.item_id);
+        const sign = l.type === 'in' ? '+' : l.type === 'out' ? '−' : '';
+        return `<tr><td><div class="cell small">${fmt.dt(l.created_at)}</div></td><td><div class="cell">${esc(l.item_name)}</div></td>
+          <td><div class="cell"><span class="badge ${cls}">${lbl}</span></div></td>
+          <td><div class="cell num">${sign}${q(l.amount)} ${esc(it ? unit(it) : '')}</div></td><td><div class="cell num">${q(l.qty_after)}</div></td>
+          <td><div class="cell">${esc(l.username)}</div></td><td><div class="cell small muted">${esc(l.note || '')}</div></td></tr>`;
+      }).join('') || '<tr><td colspan="7"><div class="cell muted">Még nincs mozgás.</div></td></tr>';
+    };
+    const fetchLogs = async () => {
+      const id = document.getElementById('lgItem').value;
+      try { logs = await api('/raktar/log?limit=300' + (id ? '&item=' + id : '')); } catch (err) { toast(err.message, 'err'); }
+      draw();
+    };
+    document.getElementById('lgItem').onchange = fetchLogs;
+    document.getElementById('lgType').onchange = draw;
+    fetchLogs();
+  }
+
+  function moveDialog(item, type) {
+    const max = type === 'out' ? item.qty : null;
+    const title = { out: 'Kivét', in: 'Bevét', set: 'Leltár – pontos készlet' }[type];
+    openDialog(`${title}: ${item.name}`, `<form class="form" id="mvForm">
+      <div class="callout ${type === 'out' ? '' : 'blue'}"><span>📦</span><span>Most raktáron: <b>${q(item.qty)} ${esc(unit(item))}</b>${item.min_qty ? ` · minimum: ${q(item.min_qty)}` : ''}</span></div>
+      <div class="field"><label for="mvAmt">${type === 'set' ? 'Tényleges mennyiség' : 'Mennyiség'} (${esc(unit(item))})</label>
+        <input id="mvAmt" type="number" min="${type === 'set' ? 0 : 0.01}" step="any" ${max !== null ? `max="${max}"` : ''} required value="${type === 'set' ? item.qty : 1}"></div>
+      ${type !== 'set' ? `<div class="quickamt">${[1, 2, 5, 10].filter(n => max === null || n <= max).map(n => `<button type="button" class="btn ghost sm" data-amt="${n}">${n}</button>`).join('')}${max ? `<button type="button" class="btn ghost sm" data-amt="${max}">Mind (${q(max)})</button>` : ''}</div>` : ''}
+      <div class="field"><label for="mvNote">Megjegyzés ${type === 'out' ? '(mire kell?)' : ''}</label><input id="mvNote" maxlength="300" placeholder="${type === 'out' ? 'pl. Árpád utcai kátyúzás' : type === 'in' ? 'pl. új szállítmány' : 'pl. havi leltár'}"></div>
+      <div class="form-actions"><button class="btn ${type === 'in' ? 'green' : type === 'set' ? 'blue' : ''}">${title.split(' ')[0]}</button><span class="small muted">A Discordra is kimegy.</span></div></form>`);
+    const f = document.getElementById('mvForm');
+    f.onclick = e => { const b = e.target.closest('[data-amt]'); if (b) document.getElementById('mvAmt').value = b.dataset.amt; };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      try {
+        const r = await api('/raktar/move', { method: 'POST', body: { item_id: item.id, type, amount: Number(document.getElementById('mvAmt').value), note: document.getElementById('mvNote').value } });
+        dlg.close();
+        toast(`${title.split(' ')[0]} rögzítve. Új készlet: ${q(r.qty)} ${unit(item)}.`);
+        STATS.low_stock = undefined; load();
+      } catch (err) { toast(err.message, 'err'); }
+    };
+  }
+
+  function itemDialog(item) {
+    openDialog(item ? 'Tárgy szerkesztése' : 'Új tárgy a raktárban', `<form class="form" id="itForm">
+      <div class="field"><label for="itName">Név <span class="req">*</span></label><input id="itName" required maxlength="80" value="${esc(item?.name || '')}" placeholder="pl. Hólánc"></div>
+      <div class="row">
+        <div class="field"><label for="itCat">Kategória</label><input id="itCat" list="catList" maxlength="40" value="${esc(item?.category || '')}" placeholder="pl. Téli felszerelés"><datalist id="catList">${data.categories.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+        <div class="field"><label for="itUnit">Mértékegység</label><input id="itUnit" maxlength="12" value="${esc(item?.unit || 'db')}" placeholder="db, pár, zsák, liter…"></div>
+      </div>
+      <div class="row">
+        ${item ? '' : '<div class="field"><label for="itQty">Kezdő készlet</label><input id="itQty" type="number" min="0" step="any" value="0"></div>'}
+        <div class="field"><label for="itMin">Figyelmeztetés ennyi alatt</label><input id="itMin" type="number" min="0" step="any" value="${item?.min_qty ?? 0}"></div>
+      </div>
+      <div class="field"><label for="itNote">Megjegyzés</label><input id="itNote" maxlength="300" value="${esc(item?.note || '')}" placeholder="pl. a 2-es szekrényben"></div>
+      <div class="form-actions"><button class="btn">${item ? 'Mentés' : 'Felvétel'}</button></div></form>`);
+    document.getElementById('itForm').onsubmit = async e => {
+      e.preventDefault();
+      const body = { id: item?.id, name: itName.value, category: itCat.value, unit: itUnit.value, min_qty: Number(itMin.value) || 0, note: itNote.value };
+      if (!item) body.qty = Number(document.getElementById('itQty').value) || 0;
+      try { await api('/raktar/item', { method: 'POST', body }); dlg.close(); toast(item ? 'Mentve.' : 'Tárgy felvéve, és kiment a Discordra.'); load(); }
+      catch (err) { toast(err.message, 'err'); }
+    };
+  }
+
+  main.addEventListener('click', e => {
+    const seg = e.target.closest('[data-view]');
+    if (seg) {
+      view = seg.dataset.view;
+      main.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b === seg));
+      view === 'stock' ? renderStock() : renderLog();
+      return;
+    }
+    if (e.target.closest('#newItem')) return itemDialog();
+    const tr = e.target.closest('tr[data-item]');
+    if (!tr) return;
+    const item = data.items.find(i => i.id === tr.dataset.item);
+    const mv = e.target.closest('[data-mv]');
+    if (mv) return moveDialog(item, mv.dataset.mv);
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'log') { view = 'log'; main.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === 'log')); return renderLog(item.id); }
+    if (act === 'more') {
+      openDialog(item.name, `<div class="form">
+        <button class="btn ghost" data-x="edit">✏️ Szerkesztés (név, kategória, minimum)</button>
+        <button class="btn ghost" data-x="set">📋 Leltár: pontos készlet beállítása</button>
+        <button class="btn ghost" data-x="log">🧾 Napló megnyitása</button>
+        <button class="btn red" data-x="del">🗑️ Tárgy törlése</button></div>`);
+      document.getElementById('dlgBody').onclick = async ev => {
+        const x = ev.target.closest('[data-x]')?.dataset.x;
+        if (!x) return;
+        document.getElementById('dlgBody').onclick = null;
+        if (x === 'edit') return itemDialog(item);
+        if (x === 'set') return moveDialog(item, 'set');
+        if (x === 'log') { dlg.close(); view = 'log'; main.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === 'log')); return renderLog(item.id); }
+        if (x === 'del') {
+          if (!confirm(`Törlöd: ${item.name}? A napló megmarad.`)) return;
+          try { await api('/raktar/item/delete', { method: 'POST', body: { id: item.id } }); dlg.close(); toast('Tárgy törölve.'); load(); }
+          catch (err) { toast(err.message, 'err'); }
+        }
+      };
+    }
+  });
+  load();
+}
+
+// ── Discord és bot (vezetőség) ────────────────────────────────────────
+async function pageDiscord(main) {
+  main.innerHTML = `<h2>🤖 Discord és bot</h2><p class="intro">Itt kötöd össze a weboldalt a Discord szerverrel: rangok, becenevek, tagok, slash parancsok. A Discordon semmit nem kell kézzel csinálni.</p><div id="dcBody"><div class="skeleton"></div></div>`;
+  let st;
+  try { st = await api('/discord/status'); } catch (err) { document.getElementById('dcBody').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+  const admin = st.canEdit;
+  const body = document.getElementById('dcBody');
+  const dis = admin ? '' : 'disabled';
+  if (!st.botReady) {
+    body.innerHTML = `<div class="panel"><h3>A bot még nincs bekötve</h3>
+      <p class="muted">Egyszer kell beállítani, utána minden innen megy.</p>
+      <ol class="steps">
+        <li>A <a href="https://discord.com/developers/applications/${esc(st.appId)}/bot" target="_blank" rel="noopener">Developer Portal → Bot</a> oldalon kattints a <b>Token visszaállítása</b> gombra, és másold ki a tokent.</li>
+        <li>A GitHub repó <b>Settings → Secrets → Actions</b> oldalán vegyél fel egy <code class="cp">DISCORD_BOT_TOKEN</code> secretet ezzel az értékkel.</li>
+        <li>Az <b>Actions → Worker deploy → Run workflow</b> gombbal futtasd újra a deployt.</li>
+        <li>Hívd meg a botot a szerverre: ${st.inviteUrl ? `<a class="btn discord sm" href="${esc(st.inviteUrl)}" target="_blank" rel="noopener">Bot meghívása</a>` : ''}</li>
+      </ol></div>`;
+    return;
+  }
+  const roleOpts = sel => `<option value="">— nincs beállítva —</option>` + (st.roles || []).map(r =>
+    `<option value="${r.id}" ${r.id === sel ? 'selected' : ''} ${r.assignable ? '' : 'disabled'}>${esc(r.name)}${r.assignable ? '' : ' (a bot rangja alatt kell lennie)'}</option>`).join('');
+  const guildIcon = st.guild?.icon ? `<img src="https://cdn.discordapp.com/icons/${st.guild.id}/${st.guild.icon}.png?size=128" alt="">` : `<span class="gi">${esc((st.guild?.name || '?')[0])}</span>`;
+  body.innerHTML = `
+    ${st.error ? `<div class="callout red" style="margin-bottom:18px"><span>⚠️</span><span>${esc(st.error)} ${st.inviteUrl ? `<a href="${esc(st.inviteUrl)}" target="_blank" rel="noopener">Bot meghívása a szerverre</a>` : ''}</span></div>` : ''}
+    <div class="cards">
+      <section class="panel"><h3>Kapcsolat</h3>
+        ${st.guild ? `<div class="guild">${guildIcon}<div><b>${esc(st.guild.name)}</b><div class="small muted">${st.guild.members ?? '?'} tag · ${st.guild.online ?? '?'} online</div>
+          <div class="small" style="margin-top:4px"><span class="dot on"></span> Bot: <b>${esc(st.bot?.username || '?')}</b></div></div></div>` : '<p class="muted">A bot nem éri el a szervert.</p>'}
+        <p class="small muted" style="margin:14px 0 6px">Slash parancsok végpontja (Developer Portal → Általános információ → Interakciós végpont URL-címe):</p>
+        <code class="cp">${esc(st.interactionsUrl)}</code>
+        <div class="form-actions" style="margin-top:14px">${st.inviteUrl ? `<a class="btn ghost sm" href="${esc(st.inviteUrl)}" target="_blank" rel="noopener">Bot meghívása / jogok frissítése</a>` : ''}</div>
+      </section>
+      <section class="panel"><h3>Rangok szinkronja</h3>
+        <p class="small muted">Ha valakit a weboldalon dolgozónak vagy supervisornak állítasz, ezt a rangot kapja meg a Discordon is.</p>
+        <div class="field"><label for="rWorker">Dolgozó rang</label><select id="rWorker" ${dis}>${roleOpts(st.settings.role_worker)}</select></div>
+        <div class="field" style="margin-top:10px"><label for="rSv">Supervisor rang</label><select id="rSv" ${dis}>${roleOpts(st.settings.role_supervisor)}</select></div>
+        ${(st.roles || []).some(r => !r.assignable) ? '<p class="small muted" style="margin:10px 0 0">A szürke rangokat a bot nem tudja kiosztani. A Discord szerverbeállításaiban húzd a bot rangját föléjük.</p>' : ''}
+      </section>
+      <section class="panel"><h3>Becenevek</h3>
+        <label class="switch"><input type="checkbox" id="nickSync" ${st.settings.nick_sync ? 'checked' : ''} ${dis}> A Discord-becenév kövesse a rádiólistát</label>
+        <div class="field" style="margin-top:12px"><label for="nickFmt">Minta</label><input id="nickFmt" value="${esc(st.settings.nick_format)}" maxlength="60" ${dis}>
+          <span class="small muted">Mezők: <code>{rp_name}</code> <code>{callsign}</code> <code>{position}</code> <code>{username}</code> · Példa: <b id="nickPrev"></b></span></div>
+      </section>
+      <section class="panel"><h3>Rádiólista a Discordon</h3>
+        <label class="switch"><input type="checkbox" id="radioList" ${st.settings.radio_list ? 'checked' : ''} ${dis}> Egy, mindig friss táblázat a rádió csatornában</label>
+        <p class="small muted" style="margin-top:10px">Minden módosításnál ugyanaz az üzenet frissül, nem jön új.</p>
+      </section>
+    </div>
+    ${admin ? '<div class="form-actions" style="margin:18px 0 28px"><button class="btn" id="saveDc">Beállítások mentése</button></div>' : ''}
+    <div class="cards">
+      <section class="panel"><h3>Műveletek</h3><div class="form">
+        <button class="btn ghost" data-op="import">👥 Tagok importálása a szerverről</button>
+        ${admin ? '<button class="btn ghost" data-op="sync">🔄 Minden becenév és rang újraszinkronizálása</button><button class="btn ghost" data-op="cmds">⚡ Slash parancsok regisztrálása</button>' : ''}
+        <div id="opOut" class="small muted"></div></div></section>
+      <section class="panel"><h3>Slash parancsok a Discordon</h3><div class="cmdlist">
+        <div><code>/radio</code> – rádiólista, kereséssel</div><div><code>/raktar</code> – raktárkészlet</div>
+        <div><code>/esemenyek</code> – közelgő események</div><div><code>/profil</code> – saját vagy más rádiós adatai</div>
+        <div><code>/weboldal</code> – linkek a weboldalhoz</div>
+        <p class="small muted" style="margin:6px 0 0">A válaszokat csak a parancsot használó látja, így nem szemetelik a csatornát.</p></div></section>
+    </div>`;
+  const prev = () => {
+    const sample = { rp_name: 'Hersonic Dániel', callsign: 'Mérnök 001', position: 'Mérnökségvezető', discord_username: USER.username };
+    const f = document.getElementById('nickFmt').value || '{rp_name} | {callsign}';
+    document.getElementById('nickPrev').textContent = f.replace(/\{(\w+)\}/g, (_, k) => sample[k === 'username' ? 'discord_username' : k] || '').slice(0, 32);
+  };
+  document.getElementById('nickFmt').addEventListener('input', prev); prev();
+  document.getElementById('saveDc')?.addEventListener('click', async () => {
+    try {
+      await api('/discord/settings', { method: 'POST', body: { role_worker: rWorker.value, role_supervisor: rSv.value, nick_sync: nickSync.checked, nick_format: nickFmt.value, radio_list: radioList.checked } });
+      toast('Discord-beállítások mentve.');
+    } catch (err) { toast(err.message, 'err'); }
+  });
+  body.addEventListener('click', async e => {
+    const b = e.target.closest('[data-op]'); if (!b) return;
+    const out = document.getElementById('opOut');
+    const label = b.textContent; b.disabled = true; b.innerHTML = '<span class="spinner"></span> Folyamatban…';
+    try {
+      if (b.dataset.op === 'import') { const r = await api('/discord/import', { method: 'POST' }); out.textContent = `Betöltve: ${r.total} tag (${r.added} új). A Rádió oldalon látod őket.`; }
+      if (b.dataset.op === 'cmds') { const r = await api('/discord/register-commands', { method: 'POST' }); out.textContent = `${r.count} slash parancs regisztrálva. A Discordban a / jellel érhetők el.`; }
+      if (b.dataset.op === 'sync') {
+        const r = await api('/discord/sync-all', { method: 'POST' });
+        out.innerHTML = `${r.nicks} becenév és ${r.roles} személy rangja frissítve.${r.errors.length ? '<br>Hibák:<br>' + r.errors.map(esc).join('<br>') : ''}`;
+      }
+    } catch (err) { toast(err.message, 'err'); out.textContent = err.message; }
+    b.disabled = false; b.textContent = label;
+  });
+}
+
 // ── Indítás ─────────────────────────────────────────────────────────
 MK.ready.then(async user => {
   const root = document.getElementById('root');
@@ -599,9 +1038,8 @@ MK.ready.then(async user => {
   USER = user;
   try { [META, STATS] = await Promise.all([api('/meta'), api('/stats')]); }
   catch (err) { root.innerHTML = `<div class="no-access"><h2>A panel most nem tölthető be</h2><p class="muted">${esc(err.message)}</p><button class="btn" onclick="location.reload()">Újrapróbálom</button></div>`; return; }
-  root.innerHTML = `<div class="app"><nav class="side" id="side" aria-label="Panel menü"></nav>
-    <div><div class="mobile-nav"><label class="visually-hidden" for="mnav">Oldal</label><select id="mnav"></select></div><main class="content" id="main"></main></div></div>`;
-  document.getElementById('mnav').onchange = e => { location.hash = e.target.value; };
+  root.innerHTML = `<nav class="subnav" aria-label="Panel menü"><div class="wrap" id="subnav"></div></nav>
+    <main class="content wrap" id="main"></main>`;
   window.addEventListener('hashchange', route);
   route();
 });

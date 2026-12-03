@@ -65,7 +65,7 @@ const KINDS = {
     ],
   },
   tarolo: {
-    label: 'Tároló napló', icon: '🏪', group: 'naplo', wh: 'tarolo', color: 0x06b6d4, post: 'worker', view: 'own', image: true,
+    label: 'Tároló napló (régi)', icon: '🏪', group: 'archiv', wh: 'tarolo', color: 0x06b6d4, post: 'worker', view: 'own', image: true,
     titleTpl: '{muvelet} · {azonosito}',
     fields: [
       { k: 'datum', label: 'Dátum', type: 'date', req: true, default: 'today' },
@@ -335,6 +335,11 @@ async function initDB(env) {
     `CREATE INDEX IF NOT EXISTS idx_posts_kind ON posts(kind, created_at)`,
     `CREATE INDEX IF NOT EXISTS idx_posts_user ON posts(user_id, created_at)`,
     `CREATE INDEX IF NOT EXISTS idx_bookings_event ON bookings(event_id)`,
+    `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
+    `CREATE TABLE IF NOT EXISTS roster (discord_id TEXT PRIMARY KEY, discord_username TEXT, display_name TEXT, avatar TEXT, rp_name TEXT, callsign TEXT, position TEXT, note TEXT, extra TEXT, in_guild INTEGER DEFAULT 0, discord_roles TEXT, sort INTEGER, updated_at INTEGER, updated_by TEXT)`,
+    `CREATE TABLE IF NOT EXISTS inventory_items (id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT, unit TEXT, qty REAL DEFAULT 0, min_qty REAL DEFAULT 0, note TEXT, created_at INTEGER, updated_at INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS inventory_log (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT, item_name TEXT, type TEXT, amount REAL, qty_after REAL, user_id TEXT, username TEXT, note TEXT, created_at INTEGER)`,
+    `CREATE INDEX IF NOT EXISTS idx_invlog_item ON inventory_log(item_id, created_at)`,
   ];
   await env.DB.batch(stmts.map(s => env.DB.prepare(s)));
   // Régi adatbázisok kiegészítése (ha már létezik az oszlop, hibát dob – azt elnyeljük)
@@ -477,6 +482,9 @@ async function handleCallback(req, env, ctx) {
        avatar=excluded.avatar, last_login=excluded.last_login,
        is_admin=CASE WHEN excluded.is_admin=1 THEN 1 ELSE users.is_admin END`,
     d.id, d.username, d.email || null, d.avatar || null, isAdmin, now);
+
+  await run(env, `INSERT INTO roster (discord_id, discord_username, avatar, updated_at) VALUES (?1,?2,?3,?4)
+    ON CONFLICT(discord_id) DO UPDATE SET discord_username=excluded.discord_username, avatar=excluded.avatar`, d.id, d.username, d.avatar || null, now);
 
   const ip = req.headers.get('CF-Connecting-IP') || 'ismeretlen';
   await run(env, 'INSERT INTO logs (user_id, action, ip, user_agent, created_at) VALUES (?1,?2,?3,?4,?5)',
@@ -1047,7 +1055,10 @@ async function handleSetRole(req, env, ctx) {
     role === 'supervisor' ? 1 : 0, role === 'none' ? 0 : 1, user_id);
   const label = { none: 'Vendég', worker: '👷 Dolgozó', supervisor: '⭐ Supervisor' }[role];
   logToDiscord(ctx, env, '🛡️ Szerepkör módosítva', `**${user.username}** → **${target.discord_username}**: ${label}`, 0x93c5fd);
-  return { ok: true };
+  const s = await getSettings(env);
+  const inGuild = await one(env, 'SELECT in_guild FROM roster WHERE discord_id=?1', target.discord_id);
+  const discord = (s.role_worker || s.role_supervisor) && inGuild?.in_guild ? await applyRoles(env, s, target.discord_id, role) : { skipped: true };
+  return { ok: true, discord };
 }
 
 // Régi végpontok kompatibilitás miatt
@@ -1310,6 +1321,8 @@ async function handleStats(req, env) {
     my_pending: (await one(env, `SELECT COUNT(*) AS c FROM posts WHERE user_id=?1 AND status='pending'`, user.id)).c,
     upcoming_events: (await one(env, 'SELECT COUNT(*) AS c FROM events WHERE end_time>=?1', now)).c,
     my_projects: (await one(env, 'SELECT COUNT(*) AS c FROM projekt_tagok WHERE user_id=?1', user.id)).c,
+    low_stock: (await one(env, 'SELECT COUNT(*) AS c FROM inventory_items WHERE qty <= min_qty')).c,
+    my_callsign: (await one(env, 'SELECT callsign FROM roster WHERE discord_id=?1', user.id))?.callsign || null,
   };
   if (user.isStaff) {
     out.pending_requests = (await one(env, `SELECT COUNT(*) AS c FROM posts WHERE status='pending'`)).c;
@@ -1320,11 +1333,589 @@ async function handleStats(req, env) {
 }
 
 // ======================================================================
+//  Beállítások (kulcs–érték), a weboldalról szerkeszthetők
+// ======================================================================
+const DEFAULT_SETTINGS = {
+  guild_id: '',
+  role_worker: '',
+  role_supervisor: '',
+  nick_sync: '0',
+  nick_format: '{rp_name} | {callsign}',
+  radio_list: '1',
+  radio_msg_id: '',
+  roster_columns: '[]',
+};
+
+async function getSettings(env) {
+  const rows = await all(env, 'SELECT key, value FROM settings');
+  const s = { ...DEFAULT_SETTINGS };
+  for (const r of rows) s[r.key] = r.value ?? '';
+  if (!s.guild_id) s.guild_id = env.GUILD_ID || '';
+  return s;
+}
+
+async function setSettings(env, obj) {
+  const stmts = Object.entries(obj).map(([k, v]) =>
+    env.DB.prepare('INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(k, String(v ?? '')));
+  if (stmts.length) await env.DB.batch(stmts);
+}
+
+const rosterColumns = s => { try { return JSON.parse(s.roster_columns || '[]'); } catch { return []; } };
+
+// ======================================================================
+//  Discord bot (HTTP / REST – a Worker nem tart nyitva gateway kapcsolatot)
+// ======================================================================
+const DAPI = env => (env.DISCORD_API || 'https://discord.com/api/v10').replace(/\/$/, '');
+const botReady = env => !!env.DISCORD_BOT_TOKEN;
+
+function discordError(status, data) {
+  const code = data?.code;
+  if (code === 50013 || status === 403) return 'A botnak nincs ehhez joga. Ellenőrizd, hogy van-e „Rangok kezelése” és „Becenevek kezelése” joga, és hogy a bot rangja a kiosztandó rangok FELETT legyen a szerver rangsorában.';
+  if (code === 10007) return 'Ez a felhasználó nincs fent a Discord szerveren.';
+  if (code === 10004) return 'A bot nincs a Discord szerveren. Hívd meg a Discord-beállítások oldalon.';
+  if (code === 10011) return 'A beállított rang már nem létezik a szerveren.';
+  if (status === 401) return 'A bot tokenje érvénytelen. Állíts be újat (DISCORD_BOT_TOKEN).';
+  return `Discord hiba (${status}${code ? ', ' + code : ''}): ${data?.message || 'ismeretlen'}`;
+}
+
+async function bot(env, method, path, body, reason) {
+  if (!botReady(env)) fail(503, 'A bot még nincs beállítva (hiányzik a DISCORD_BOT_TOKEN).');
+  const headers = { Authorization: `Bot ${env.DISCORD_BOT_TOKEN}` };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (reason) headers['X-Audit-Log-Reason'] = encodeURIComponent(reason);
+  const res = await discordFetch(DAPI(env) + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new HttpError(502, discordError(res.status, data));
+  return data;
+}
+
+/** Hibát nem dob, hanem { ok, error } formában adja vissza (háttérfeladatokhoz). */
+async function botTry(env, ...args) {
+  try { return { ok: true, data: await bot(env, ...args) }; }
+  catch (e) { return { ok: false, error: e.message }; }
+}
+
+// ── Becenév ───────────────────────────────────────────────────────────
+function nickFor(row, format) {
+  const val = k => String(row[k] || '').trim();
+  let nick = String(format || DEFAULT_SETTINGS.nick_format).replace(/\{(\w+)\}/g, (_, k) => val(k === 'username' ? 'discord_username' : k));
+  // üres részek miatti felesleges elválasztók eltávolítása
+  nick = nick.replace(/\s*([|•·\-–])\s*(?=\s*([|•·\-–]|$))/g, '').replace(/^\s*[|•·\-–]\s*/, '').replace(/\s{2,}/g, ' ').trim();
+  return nick ? nick.slice(0, 32) : null;
+}
+
+async function applyNick(env, s, row) {
+  if (!botReady(env) || s.nick_sync !== '1' || !s.guild_id || !row.in_guild) return { skipped: true };
+  const nick = nickFor(row, s.nick_format);
+  const r = await botTry(env, 'PATCH', `/guilds/${s.guild_id}/members/${row.discord_id}`, { nick }, 'Weboldal: rádiólista');
+  if (!r.ok && /nincs ehhez joga/.test(r.error)) {
+    // a szerver tulajdonosának becenevét a Discord senkinek nem engedi módosítani
+    const g = await botTry(env, 'GET', `/guilds/${s.guild_id}`);
+    if (g.ok && g.data.owner_id === row.discord_id) return { ok: false, error: 'A szerver tulajdonosának becenevét a Discord nem engedi módosítani.' };
+  }
+  return r.ok ? { ok: true, nick } : r;
+}
+
+// ── Rangok ────────────────────────────────────────────────────────────
+async function applyRoles(env, s, discordId, role) {
+  if (!botReady(env) || !s.guild_id) return { skipped: true };
+  const want = { [s.role_worker]: role === 'worker' || role === 'supervisor' || role === 'admin', [s.role_supervisor]: role === 'supervisor' || role === 'admin' };
+  const errors = [];
+  for (const [rid, on] of Object.entries(want)) {
+    if (!rid) continue;
+    const r = await botTry(env, on ? 'PUT' : 'DELETE', `/guilds/${s.guild_id}/members/${discordId}/roles/${rid}`, undefined, 'Weboldal: szerepkör');
+    if (!r.ok) errors.push(r.error);
+  }
+  return errors.length ? { ok: false, error: errors[0] } : { ok: true };
+}
+
+// ======================================================================
+//  Állomány / rádiólista
+// ======================================================================
+const roleOfUser = u => !u ? 'none' : u.is_admin ? 'admin' : u.is_supervisor ? 'supervisor' : u.is_worker ? 'worker' : 'none';
+
+async function rosterRows(env) {
+  const rows = await all(env, `
+    SELECT r.*, u.id AS user_id, u.is_admin, u.is_supervisor, u.is_worker, u.last_login
+    FROM roster r LEFT JOIN users u ON u.discord_id = r.discord_id
+    UNION ALL
+    SELECT u.discord_id, u.discord_username, NULL, u.avatar, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL,
+           u.id, u.is_admin, u.is_supervisor, u.is_worker, u.last_login
+    FROM users u WHERE u.discord_id NOT IN (SELECT discord_id FROM roster)`);
+  return rows.map(r => ({
+    discord_id: r.discord_id,
+    discord_username: r.discord_username,
+    display_name: r.display_name,
+    avatar: r.avatar,
+    rp_name: r.rp_name || '',
+    callsign: r.callsign || '',
+    position: r.position || '',
+    note: r.note || '',
+    extra: (() => { try { return JSON.parse(r.extra || '{}'); } catch { return {}; } })(),
+    discord_roles: (() => { try { return JSON.parse(r.discord_roles || '[]'); } catch { return []; } })(),
+    in_guild: !!r.in_guild,
+    has_account: !!r.user_id,
+    role: roleOfUser(r.user_id ? r : null),
+    last_login: r.last_login || null,
+    updated_at: r.updated_at || null,
+  }));
+}
+
+// természetes sorrend: "Mérnök 2" < "Mérnök 10"
+const natural = (a, b) => String(a).localeCompare(String(b), 'hu', { numeric: true, sensitivity: 'base' });
+
+async function handleRoster(req, env) {
+  const user = await requireWorker(req, env);
+  const s = await getSettings(env);
+  let rows = await rosterRows(env);
+  if (!user.isStaff) rows = rows.map(r => ({ ...r, note: undefined }));
+  rows.sort((a, b) => (!!b.callsign - !!a.callsign) || natural(a.callsign, b.callsign) || natural(a.rp_name || a.discord_username, b.rp_name || b.discord_username));
+  return {
+    columns: rosterColumns(s),
+    rows,
+    canEdit: user.isStaff,
+    botReady: botReady(env),
+    nickSync: s.nick_sync === '1',
+    positions: [...new Set(rows.map(r => r.position).filter(Boolean))].sort(natural),
+  };
+}
+
+async function upsertRoster(env, discordId, patch, by) {
+  const cur = await one(env, 'SELECT * FROM roster WHERE discord_id=?1', discordId);
+  const u = await one(env, 'SELECT discord_username, avatar FROM users WHERE discord_id=?1', discordId);
+  if (!cur && !u) fail(404, 'Nincs ilyen személy. Előbb importáld a Discord tagokat, vagy lépjen be az oldalra.');
+  const next = {
+    discord_username: cur?.discord_username || u?.discord_username || '',
+    display_name: cur?.display_name || null,
+    avatar: cur?.avatar || u?.avatar || null,
+    rp_name: cur?.rp_name || '', callsign: cur?.callsign || '', position: cur?.position || '', note: cur?.note || '',
+    extra: cur?.extra || '{}', in_guild: cur?.in_guild || 0, discord_roles: cur?.discord_roles || '[]',
+    ...patch,
+  };
+  await run(env, `INSERT INTO roster (discord_id, discord_username, display_name, avatar, rp_name, callsign, position, note, extra, in_guild, discord_roles, updated_at, updated_by)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
+    ON CONFLICT(discord_id) DO UPDATE SET discord_username=excluded.discord_username, display_name=excluded.display_name, avatar=excluded.avatar,
+      rp_name=excluded.rp_name, callsign=excluded.callsign, position=excluded.position, note=excluded.note, extra=excluded.extra,
+      in_guild=excluded.in_guild, discord_roles=excluded.discord_roles, updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
+    discordId, next.discord_username, next.display_name, next.avatar, next.rp_name, next.callsign, next.position, next.note,
+    next.extra, next.in_guild, next.discord_roles, Date.now(), by || null);
+  return { discord_id: discordId, ...next };
+}
+
+// POST /roster/update {discord_id, rp_name, callsign, position, note, extra}
+async function handleRosterUpdate(req, env, ctx) {
+  const user = await requireStaff(req, env);
+  const b = await req.json();
+  if (!b.discord_id) fail(400, 'Hiányzik a személy.');
+  const s = await getSettings(env);
+  const cols = rosterColumns(s);
+  const patch = {};
+  for (const k of ['rp_name', 'callsign', 'position', 'note']) if (b[k] !== undefined) patch[k] = clip(b[k], k === 'note' ? 500 : 80);
+  if (b.callsign !== undefined && patch.callsign) {
+    const dup = await one(env, 'SELECT discord_id, rp_name, discord_username FROM roster WHERE lower(callsign)=lower(?1) AND discord_id<>?2', patch.callsign, b.discord_id);
+    if (dup) fail(409, `A(z) „${patch.callsign}” rádió már ${dup.rp_name || dup.discord_username} nevén van.`);
+  }
+  if (b.extra && typeof b.extra === 'object') {
+    const cur = await one(env, 'SELECT extra FROM roster WHERE discord_id=?1', b.discord_id);
+    const ex = (() => { try { return JSON.parse(cur?.extra || '{}'); } catch { return {}; } })();
+    for (const c of cols) if (b.extra[c.key] !== undefined) ex[c.key] = clip(b.extra[c.key], 120);
+    patch.extra = JSON.stringify(ex);
+  }
+  const row = await upsertRoster(env, b.discord_id, patch, user.username);
+  const nick = await applyNick(env, s, row);
+  if (s.radio_list === '1') ctx.waitUntil(refreshRadioList(env));
+  return { ok: true, nick };
+}
+
+// POST /roster/columns {columns:[{key?, label}]}
+async function handleRosterColumns(req, env) {
+  await requireStaff(req, env);
+  const { columns } = await req.json();
+  if (!Array.isArray(columns)) fail(400, 'Hibás oszlopok');
+  const used = new Set();
+  const out = columns.slice(0, 12).map(c => {
+    const label = clip(c.label, 40);
+    if (!label) return null;
+    let key = c.key || label.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'oszlop';
+    while (used.has(key)) key += '_';
+    used.add(key);
+    return { key, label };
+  }).filter(Boolean);
+  await setSettings(env, { roster_columns: JSON.stringify(out) });
+  return { ok: true, columns: out };
+}
+
+// POST /roster/remove {discord_id} – csak a rádiós adatokat törli
+async function handleRosterRemove(req, env, ctx) {
+  await requireStaff(req, env);
+  const { discord_id } = await req.json();
+  await run(env, `UPDATE roster SET rp_name='', callsign='', position='', note='', extra='{}', updated_at=?2 WHERE discord_id=?1`, discord_id, Date.now());
+  const s = await getSettings(env);
+  if (s.radio_list === '1') ctx.waitUntil(refreshRadioList(env));
+  return { ok: true };
+}
+
+// ── Rádiólista üzenet a Discord „rádió” csatornában (egyetlen, mindig frissített üzenet) ──
+function radioEmbeds(env, rows) {
+  const list = rows.filter(r => r.callsign).sort((a, b) => natural(a.callsign, b.callsign));
+  const w1 = Math.min(14, Math.max(6, ...list.map(r => r.callsign.length)));
+  const w2 = Math.min(22, Math.max(4, ...list.map(r => (r.rp_name || r.discord_username).length)));
+  const head = `${'Rádió'.padEnd(w1)}  ${'Név'.padEnd(w2)}  Beosztás`;
+  const lines = list.map(r => `${clip(r.callsign, w1).padEnd(w1)}  ${clip(r.rp_name || r.discord_username, w2).padEnd(w2)}  ${clip(r.position || '—', 24)}`);
+  const chunks = [];
+  let cur = [];
+  for (const l of lines) {
+    if ([...cur, l].join('\n').length > 3800) { chunks.push(cur); cur = []; }
+    cur.push(l);
+  }
+  if (cur.length || !chunks.length) chunks.push(cur);
+  return chunks.slice(0, 9).map((c, i) => ({
+    ...(i === 0 ? { author: { name: '📻  Rádiólista', icon_url: logoUrl(env), url: `${siteUrl(env)}/dolgozo.html#radio` }, title: 'Ki melyik rádión van?' } : {}),
+    description: c.length ? '```\n' + head + '\n' + '─'.repeat(Math.min(56, head.length + 4)) + '\n' + c.join('\n') + '\n```' : '*Még senkihez nincs rádió rendelve.*',
+    color: 0x1c4f93,
+    ...(i === chunks.length - 1 ? { footer: brandFooter(env, `${list.length} rádió • frissítve`), timestamp: new Date().toISOString() } : {}),
+  }));
+}
+
+async function refreshRadioList(env) {
+  const wh = webhookUrl(env, 'radio');
+  if (!wh) return;
+  const s = await getSettings(env);
+  const embeds = radioEmbeds(env, await rosterRows(env));
+  const body = JSON.stringify({ username: BRAND, avatar_url: logoUrl(env), embeds, allowed_mentions: { parse: [] } });
+  if (s.radio_msg_id) {
+    const r = await discordFetch(`${wh.url}/messages/${s.radio_msg_id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+    if (r.ok) return;
+  }
+  const r = await discordFetch(`${wh.url}?wait=true`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+  if (r.ok) await setSettings(env, { radio_msg_id: (await r.json()).id });
+}
+
+// ======================================================================
+//  Discord-beállítások oldal (vezetőség)
+// ======================================================================
+async function handleDiscordStatus(req, env) {
+  const user = await requireStaff(req, env);
+  const s = await getSettings(env);
+  const out = {
+    botReady: botReady(env),
+    appId: env.DISCORD_CLIENT_ID || '',
+    interactionsUrl: `${new URL(req.url).origin}/interactions`,
+    publicKeySet: !!env.DISCORD_PUBLIC_KEY,
+    settings: { guild_id: s.guild_id, role_worker: s.role_worker, role_supervisor: s.role_supervisor, nick_sync: s.nick_sync === '1', nick_format: s.nick_format, radio_list: s.radio_list === '1' },
+    canEdit: user.isAdmin,
+    inviteUrl: env.DISCORD_CLIENT_ID ? `https://discord.com/oauth2/authorize?client_id=${env.DISCORD_CLIENT_ID}&scope=bot+applications.commands&permissions=${(1 << 28) + (1 << 27) + (1 << 10) + (1 << 11) + (1 << 14)}${s.guild_id ? `&guild_id=${s.guild_id}&disable_guild_select=true` : ''}` : null,
+  };
+  if (!out.botReady || !s.guild_id) return out;
+  const [g, roles, me] = await Promise.all([
+    botTry(env, 'GET', `/guilds/${s.guild_id}?with_counts=true`),
+    botTry(env, 'GET', `/guilds/${s.guild_id}/roles`),
+    botTry(env, 'GET', '/users/@me'),
+  ]);
+  if (!g.ok) { out.error = g.error; return out; }
+  out.guild = { id: g.data.id, name: g.data.name, icon: g.data.icon, members: g.data.approximate_member_count, online: g.data.approximate_presence_count };
+  out.bot = me.ok ? { id: me.data.id, username: me.data.username, avatar: me.data.avatar } : null;
+  if (roles.ok) {
+    let botTop = 0;
+    if (me.ok) {
+      const bm = await botTry(env, 'GET', `/guilds/${s.guild_id}/members/${me.data.id}`);
+      if (bm.ok) botTop = Math.max(0, ...roles.data.filter(r => bm.data.roles.includes(r.id)).map(r => r.position));
+    }
+    out.botTopPosition = botTop;
+    out.roles = roles.data.filter(r => r.name !== '@everyone' && !r.managed)
+      .sort((a, b) => b.position - a.position)
+      .map(r => ({ id: r.id, name: r.name, color: r.color, position: r.position, assignable: r.position < botTop }));
+  }
+  return out;
+}
+
+// POST /discord/settings (admin)
+async function handleDiscordSettings(req, env, ctx) {
+  const user = await requireStaff(req, env);
+  if (!user.isAdmin) fail(403, 'A Discord-beállításokat csak admin módosíthatja.');
+  const b = await req.json();
+  const patch = {};
+  for (const k of ['role_worker', 'role_supervisor', 'guild_id']) if (b[k] !== undefined) patch[k] = /^\d{0,25}$/.test(String(b[k])) ? String(b[k]) : fail(400, 'Érvénytelen azonosító');
+  if (b.nick_sync !== undefined) patch.nick_sync = b.nick_sync ? '1' : '0';
+  if (b.radio_list !== undefined) patch.radio_list = b.radio_list ? '1' : '0';
+  if (b.nick_format !== undefined) {
+    const f = clip(b.nick_format, 60);
+    if (!/\{(rp_name|callsign|username|position)\}/.test(f)) fail(400, 'A becenév mintában legyen legalább egy mező, pl. {rp_name}.');
+    patch.nick_format = f;
+  }
+  await setSettings(env, patch);
+  logToDiscord(ctx, env, '⚙️ Discord-beállítások módosítva', `**${user.username}** módosította a bot beállításait.`);
+  return { ok: true };
+}
+
+// POST /discord/import – a szerver összes tagjának betöltése
+async function handleDiscordImport(req, env, ctx) {
+  const user = await requireStaff(req, env);
+  const s = await getSettings(env);
+  if (!s.guild_id) fail(400, 'Nincs beállítva a Discord szerver.');
+  let after = '0', total = 0, added = 0;
+  const seen = [];
+  for (let page = 0; page < 10; page++) {
+    const members = await bot(env, 'GET', `/guilds/${s.guild_id}/members?limit=1000&after=${after}`);
+    if (!members?.length) break;
+    const stmts = [];
+    for (const m of members) {
+      if (m.user.bot) continue;
+      seen.push(m.user.id);
+      total++;
+      stmts.push(env.DB.prepare(`INSERT INTO roster (discord_id, discord_username, display_name, avatar, in_guild, discord_roles, updated_at)
+        VALUES (?1,?2,?3,?4,1,?5,?6)
+        ON CONFLICT(discord_id) DO UPDATE SET discord_username=excluded.discord_username, display_name=excluded.display_name,
+          avatar=excluded.avatar, in_guild=1, discord_roles=excluded.discord_roles`)
+        .bind(m.user.id, m.user.username, m.nick || m.user.global_name || null, m.user.avatar || null, JSON.stringify(m.roles || []), Date.now()));
+    }
+    const before = (await one(env, 'SELECT COUNT(*) AS c FROM roster')).c;
+    for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+    added += (await one(env, 'SELECT COUNT(*) AS c FROM roster')).c - before;
+    after = members[members.length - 1].user.id;
+    if (members.length < 1000) break;
+  }
+  // aki már nincs a szerveren
+  if (seen.length) {
+    const marks = seen.map(() => '?').join(',');
+    await env.DB.prepare(`UPDATE roster SET in_guild=0 WHERE discord_id NOT IN (${marks})`).bind(...seen).run();
+  }
+  logToDiscord(ctx, env, '👥 Tagok importálva', `**${user.username}** betöltötte a szerver tagjait: ${total} fő (${added} új).`);
+  return { ok: true, total, added };
+}
+
+// POST /discord/sync-all – minden becenév és rang újraírása (admin)
+async function handleDiscordSyncAll(req, env, ctx) {
+  const user = await requireStaff(req, env);
+  if (!user.isAdmin) fail(403, 'Ezt csak admin indíthatja.');
+  const s = await getSettings(env);
+  const rows = (await rosterRows(env)).filter(r => r.in_guild);
+  let nicks = 0, roles = 0;
+  const errors = [];
+  for (const r of rows.slice(0, 250)) {
+    if (s.nick_sync === '1') {
+      const n = await applyNick(env, s, r);
+      if (n.ok) nicks++; else if (n.error) errors.push(`${r.discord_username}: ${n.error}`);
+    }
+    if (r.has_account && (s.role_worker || s.role_supervisor)) {
+      const x = await applyRoles(env, s, r.discord_id, r.role);
+      if (x.ok) roles++; else if (x.error) errors.push(`${r.discord_username}: ${x.error}`);
+    }
+  }
+  ctx.waitUntil(refreshRadioList(env));
+  return { ok: true, nicks, roles, errors: errors.slice(0, 10) };
+}
+
+// ── Slash parancsok ──────────────────────────────────────────────────
+const SLASH_COMMANDS = [
+  { name: 'radio', description: 'Rádiólista: ki melyik rádión van', options: [{ type: 3, name: 'kereses', description: 'Név, rádió vagy beosztás', required: false }] },
+  { name: 'raktar', description: 'Raktárkészlet megtekintése', options: [{ type: 3, name: 'targy', description: 'Tárgy neve (részlet is jó)', required: false }] },
+  { name: 'esemenyek', description: 'Közelgő oktatások, toborzások és útlezárások' },
+  { name: 'profil', description: 'A saját (vagy más) rádiós adataid', options: [{ type: 6, name: 'tag', description: 'Kinek a profilja', required: false }] },
+  { name: 'weboldal', description: 'A Mezőkovácsházi Mérnökség weboldala és dolgozói panelje' },
+];
+
+async function handleRegisterCommands(req, env) {
+  const user = await requireStaff(req, env);
+  if (!user.isAdmin) fail(403, 'Ezt csak admin indíthatja.');
+  const s = await getSettings(env);
+  if (!env.DISCORD_CLIENT_ID || !s.guild_id) fail(400, 'Hiányzik az alkalmazás vagy a szerver azonosítója.');
+  const res = await bot(env, 'PUT', `/applications/${env.DISCORD_CLIENT_ID}/guilds/${s.guild_id}/commands`, SLASH_COMMANDS);
+  return { ok: true, count: res?.length ?? SLASH_COMMANDS.length };
+}
+
+function hexToBytes(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+  return out;
+}
+
+async function verifyDiscordRequest(req, env, body) {
+  const sig = req.headers.get('X-Signature-Ed25519');
+  const ts = req.headers.get('X-Signature-Timestamp');
+  if (!sig || !ts || !env.DISCORD_PUBLIC_KEY) return false;
+  const data = new TextEncoder().encode(ts + body);
+  for (const algo of [{ name: 'Ed25519' }, { name: 'NODE-ED25519', namedCurve: 'NODE-ED25519' }]) {
+    try {
+      const key = await crypto.subtle.importKey('raw', hexToBytes(env.DISCORD_PUBLIC_KEY), algo, false, ['verify']);
+      return await crypto.subtle.verify(algo.name === 'Ed25519' ? 'Ed25519' : algo, key, hexToBytes(sig), data);
+    } catch { /* következő algoritmus */ }
+  }
+  return false;
+}
+
+const ephemeral = (embeds, content) => ({ type: 4, data: { embeds, content, flags: 64, allowed_mentions: { parse: [] } } });
+
+async function handleInteraction(req, env) {
+  const body = await req.text();
+  if (!(await verifyDiscordRequest(req, env, body))) return new Response('Érvénytelen aláírás', { status: 401 });
+  const it = JSON.parse(body);
+  if (it.type === 1) return { type: 1 };
+  if (it.type !== 2) return ephemeral([], 'Ismeretlen művelet.');
+  const name = it.data?.name;
+  const opt = k => it.data?.options?.find(o => o.name === k)?.value;
+  const site = siteUrl(env);
+  const foot = brandFooter(env);
+
+  if (name === 'radio') {
+    const q = String(opt('kereses') || '').toLowerCase();
+    let rows = (await rosterRows(env)).filter(r => r.callsign);
+    if (q) rows = rows.filter(r => [r.callsign, r.rp_name, r.discord_username, r.position].some(v => String(v || '').toLowerCase().includes(q)));
+    if (!rows.length) return ephemeral([{ title: '📻 Rádiólista', description: q ? `Nincs találat erre: **${clip(q, 50)}**` : 'Még senkihez nincs rádió rendelve.', color: 0x1c4f93, footer: foot }]);
+    const embeds = radioEmbeds(env, rows);
+    if (q) embeds[0].title = `Találatok: „${clip(q, 40)}”`;
+    return ephemeral(embeds);
+  }
+  if (name === 'raktar') {
+    const q = String(opt('targy') || '').toLowerCase();
+    let items = await all(env, 'SELECT * FROM inventory_items ORDER BY category COLLATE NOCASE, name COLLATE NOCASE');
+    if (q) items = items.filter(i => i.name.toLowerCase().includes(q));
+    const lines = items.slice(0, 40).map(i => `${i.qty <= i.min_qty ? '🔴' : '🟢'} **${i.name}** — ${fmtQty(i.qty)} ${i.unit || 'db'}`);
+    return ephemeral([{ author: { name: '📦  Raktárkészlet', icon_url: logoUrl(env) }, description: lines.join('\n') || 'Nincs ilyen tárgy a raktárban.', color: 0x06b6d4, footer: foot, url: `${site}/dolgozo.html#raktar` }]);
+  }
+  if (name === 'esemenyek') {
+    const evs = await all(env, 'SELECT * FROM events WHERE end_time>=?1 ORDER BY start_time LIMIT 10', Date.now());
+    const lines = evs.map(e => `${{ lezaras: '🚧', toborzas: '📣', foglalas: '🎓' }[e.type] || '📌'} **${e.title}** — ${dts(e.start_time, 'f')} (${dts(e.start_time, 'R')})${e.type !== 'lezaras' ? ` · [jelentkezés](${site}/foglalas.html?event=${e.id})` : ''}`);
+    return ephemeral([{ author: { name: '📅  Közelgő események', icon_url: logoUrl(env) }, description: lines.join('\n') || 'Most nincs meghirdetett esemény.', color: 0xef7a14, footer: foot }]);
+  }
+  if (name === 'profil') {
+    const target = opt('tag') || it.member?.user?.id || it.user?.id;
+    const r = (await rosterRows(env)).find(x => x.discord_id === target);
+    if (!r) return ephemeral([{ description: 'Ehhez a taghoz még nincs adat a weboldalon.', color: 0x64748b, footer: foot }]);
+    const s = await getSettings(env);
+    const fields = [
+      { name: '📻 Rádió', value: r.callsign || '—', inline: true },
+      { name: '🧑 Név', value: r.rp_name || '—', inline: true },
+      { name: '🏷️ Beosztás', value: r.position || '—', inline: true },
+      ...rosterColumns(s).filter(c => r.extra[c.key]).map(c => ({ name: c.label, value: clip(r.extra[c.key], 1024), inline: true })),
+    ];
+    return ephemeral([{ author: { name: r.discord_username, icon_url: avatarUrl(r.discord_id, r.avatar) }, color: 0x1c4f93, fields, footer: foot }]);
+  }
+  if (name === 'weboldal') {
+    return ephemeral([{ title: 'Mezőkovácsházi Mérnökség', url: site, description: `[Weboldal](${site}) · [Dolgozói panel](${site}/dolgozo.html) · [Segítség](${site}/chat.html)`, color: 0xef7a14, footer: foot }]);
+  }
+  return ephemeral([], 'Ismeretlen parancs.');
+}
+
+// ======================================================================
+//  Raktár (készlet + napló)
+// ======================================================================
+const fmtQty = n => Number(n).toLocaleString('hu-HU', { maximumFractionDigits: 2 });
+
+async function handleRaktar(req, env) {
+  const user = await requireWorker(req, env);
+  const items = await all(env, 'SELECT * FROM inventory_items ORDER BY category COLLATE NOCASE, name COLLATE NOCASE');
+  return { items, canManage: user.isStaff, categories: [...new Set(items.map(i => i.category).filter(Boolean))].sort(natural) };
+}
+
+async function handleRaktarLog(req, env) {
+  await requireWorker(req, env);
+  const url = new URL(req.url);
+  const item = url.searchParams.get('item');
+  const limit = Math.min(300, Number(url.searchParams.get('limit')) || 100);
+  return item
+    ? all(env, `SELECT * FROM inventory_log WHERE item_id=?1 ORDER BY created_at DESC LIMIT ${limit}`, item)
+    : all(env, `SELECT * FROM inventory_log ORDER BY created_at DESC LIMIT ${limit}`);
+}
+
+function stockEmbed(env, { type, item, amount, before, after, user, note }) {
+  const meta = {
+    in: ['📥', 'Bevét', 0x22c55e], out: ['📤', 'Kivét', 0xef4444], set: ['📋', 'Leltár (készlet beállítva)', 0x3b82f6],
+    create: ['🆕', 'Új tárgy a raktárban', 0x06b6d4], delete: ['🗑️', 'Tárgy törölve', 0x64748b],
+  }[type];
+  const unit = item.unit || 'db';
+  const fields = [];
+  if (type === 'in' || type === 'out') fields.push({ name: 'Mennyiség', value: `**${type === 'in' ? '+' : '−'}${fmtQty(amount)} ${unit}**`, inline: true });
+  if (type !== 'delete') fields.push({ name: 'Készlet', value: `${fmtQty(before)} → **${fmtQty(after)} ${unit}**`, inline: true });
+  if (item.category) fields.push({ name: 'Kategória', value: item.category, inline: true });
+  if (note) fields.push({ name: 'Megjegyzés', value: clip(note, 1024) });
+  if (type !== 'delete' && after <= item.min_qty) fields.push({ name: '⚠️ Alacsony készlet', value: `Minimum: ${fmtQty(item.min_qty)} ${unit}. Ideje utántölteni!` });
+  return {
+    author: { name: `${meta[0]}  ${meta[1]}`, icon_url: logoUrl(env), url: `${siteUrl(env)}/dolgozo.html#raktar` },
+    title: clip(item.name, 256),
+    color: type !== 'delete' && after <= item.min_qty && type === 'out' ? 0xf59e0b : meta[2],
+    fields,
+    footer: { text: user.username, icon_url: avatarUrl(user.id, user.avatar) || logoUrl(env) },
+    timestamp: new Date().toISOString(),
+  };
+}
+
+async function logStock(env, ctx, user, item, type, amount, before, after, note) {
+  await run(env, 'INSERT INTO inventory_log (item_id, item_name, type, amount, qty_after, user_id, username, note, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)',
+    item.id, item.name, type, amount, after, user.id, user.username, note || null, Date.now());
+  ctx.waitUntil(whSend(env, 'tarolo', stockEmbed(env, { type, item, amount, before, after, user, note })));
+}
+
+// POST /raktar/item {id?, name, category, unit, min_qty, note, qty (csak új tárgynál)}
+async function handleRaktarItem(req, env, ctx) {
+  const user = await requireStaff(req, env);
+  const b = await req.json();
+  const name = clip(b.name, 80);
+  if (!name) fail(400, 'Adj nevet a tárgynak.');
+  const fields = { name, category: clip(b.category || '', 40), unit: clip(b.unit || 'db', 12) || 'db', min_qty: Math.max(0, Number(b.min_qty) || 0), note: clip(b.note || '', 300) };
+  const now = Date.now();
+  if (b.id) {
+    const it = await one(env, 'SELECT * FROM inventory_items WHERE id=?1', b.id);
+    if (!it) fail(404, 'A tárgy nem található.');
+    await run(env, 'UPDATE inventory_items SET name=?1, category=?2, unit=?3, min_qty=?4, note=?5, updated_at=?6 WHERE id=?7',
+      fields.name, fields.category, fields.unit, fields.min_qty, fields.note, now, b.id);
+    return { ok: true, id: b.id };
+  }
+  if (await one(env, 'SELECT id FROM inventory_items WHERE lower(name)=lower(?1)', name)) fail(409, 'Már van ilyen nevű tárgy a raktárban.');
+  const qty = Math.max(0, Number(b.qty) || 0);
+  const item = { id: uuid(), ...fields, qty };
+  await run(env, 'INSERT INTO inventory_items (id, name, category, unit, qty, min_qty, note, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8)',
+    item.id, item.name, item.category, item.unit, qty, item.min_qty, item.note, now);
+  await logStock(env, ctx, user, item, 'create', qty, 0, qty, fields.note);
+  return { ok: true, id: item.id };
+}
+
+async function handleRaktarDelete(req, env, ctx) {
+  const user = await requireStaff(req, env);
+  const { id } = await req.json();
+  const it = await one(env, 'SELECT * FROM inventory_items WHERE id=?1', id);
+  if (!it) fail(404, 'A tárgy nem található.');
+  await run(env, 'DELETE FROM inventory_items WHERE id=?1', id);
+  await logStock(env, ctx, user, it, 'delete', it.qty, it.qty, 0);
+  return { ok: true };
+}
+
+// POST /raktar/move {item_id, type: in|out|set, amount, note}
+async function handleRaktarMove(req, env, ctx) {
+  const user = await requireWorker(req, env);
+  const b = await req.json();
+  const type = b.type;
+  const amount = Number(b.amount);
+  const note = clip(b.note || '', 300);
+  if (!['in', 'out', 'set'].includes(type)) fail(400, 'Érvénytelen művelet.');
+  if (!Number.isFinite(amount) || amount < 0 || (type !== 'set' && amount === 0)) fail(400, 'Adj meg egy pozitív mennyiséget.');
+  if (amount > 1e6) fail(400, 'Túl nagy mennyiség.');
+  if ((type === 'in' || type === 'set') && !user.isStaff) fail(403, 'Bevételezni és leltárt rögzíteni csak a vezetőség tud.');
+  const it = await one(env, 'SELECT * FROM inventory_items WHERE id=?1', b.item_id);
+  if (!it) fail(404, 'A tárgy nem található.');
+  const now = Date.now();
+  let r;
+  if (type === 'out') {
+    // atomikus: csak akkor csökken, ha van elég készlet
+    r = await run(env, 'UPDATE inventory_items SET qty = qty - ?1, updated_at=?2 WHERE id=?3 AND qty >= ?1', amount, now, it.id);
+    if (!r.meta?.changes) fail(409, `Nincs ennyi a raktárban. Jelenleg ${fmtQty(it.qty)} ${it.unit || 'db'} van.`);
+  } else if (type === 'in') {
+    r = await run(env, 'UPDATE inventory_items SET qty = qty + ?1, updated_at=?2 WHERE id=?3', amount, now, it.id);
+  } else {
+    r = await run(env, 'UPDATE inventory_items SET qty = ?1, updated_at=?2 WHERE id=?3', amount, now, it.id);
+  }
+  const after = (await one(env, 'SELECT qty FROM inventory_items WHERE id=?1', it.id)).qty;
+  await logStock(env, ctx, user, it, type, type === 'set' ? Math.abs(after - it.qty) : amount, it.qty, after, note);
+  return { ok: true, qty: after };
+}
+
+// ======================================================================
 //  Útvonalak
 // ======================================================================
 const ROUTES = {
-  'GET /': () => ({ ok: true, name: 'MK API', version: 2 }),
-  'GET /health': (req, env) => ({ ok: true, discord: Object.keys(webhooks(env)) }),
+  'GET /': () => ({ ok: true, name: 'MK API', version: 3 }),
+  'GET /health': (req, env) => ({ ok: true, discord: Object.keys(webhooks(env)), bot: botReady(env) }),
   'GET /login': handleLogin,
   'GET /callback': handleCallback,
   'GET /me': handleMe,
@@ -1370,6 +1961,24 @@ const ROUTES = {
   'POST /projektek/tag/kick': handleKickMember,
   'POST /projektek/leave': handleLeaveProject,
   'POST /projektek/delete': handleDeleteProject,
+
+  'GET /roster': handleRoster,
+  'POST /roster/update': handleRosterUpdate,
+  'POST /roster/columns': handleRosterColumns,
+  'POST /roster/remove': handleRosterRemove,
+
+  'GET /raktar': handleRaktar,
+  'GET /raktar/log': handleRaktarLog,
+  'POST /raktar/item': handleRaktarItem,
+  'POST /raktar/item/delete': handleRaktarDelete,
+  'POST /raktar/move': handleRaktarMove,
+
+  'GET /discord/status': handleDiscordStatus,
+  'POST /discord/settings': handleDiscordSettings,
+  'POST /discord/import': handleDiscordImport,
+  'POST /discord/sync-all': handleDiscordSyncAll,
+  'POST /discord/register-commands': handleRegisterCommands,
+  'POST /interactions': handleInteraction,
 };
 
 export default {

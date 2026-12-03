@@ -1,20 +1,56 @@
-// Hamis Discord webhook szerver teszteléshez: minden kérést naplóz, üzenet-ID-t ad vissza.
+// Hamis Discord szerver teszteléshez: webhookok + bot REST API. Minden kérést naplóz.
 import http from 'node:http';
 import fs from 'node:fs';
 const LOG = process.argv[2] || '/tmp/mock-discord.jsonl';
+const G = '1490847851075469334';
 let n = 1000;
+const json = (res, code, obj) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
 http.createServer((req, res) => {
-  let body = [];
+  const body = [];
   req.on('data', c => body.push(c));
   req.on('end', () => {
     const raw = Buffer.concat(body).toString('utf8');
-    let json = null;
+    let parsed = null;
     const m = raw.match(/name="payload_json"\r\n\r\n([\s\S]*?)\r\n--/);
-    try { json = JSON.parse(m ? m[1] : raw); } catch {}
-    fs.appendFileSync(LOG, JSON.stringify({ method: req.method, url: req.url, multipart: !!m, json }) + '\n');
-    res.setHeader('Content-Type', 'application/json');
-    if (req.method === 'DELETE') { res.statusCode = 204; return res.end(); }
+    try { parsed = JSON.parse(m ? m[1] : raw); } catch {}
+    fs.appendFileSync(LOG, JSON.stringify({ method: req.method, url: req.url, multipart: !!m, json: parsed, auth: req.headers.authorization || null }) + '\n');
+    const u = new URL(req.url, 'http://x');
+    const p = u.pathname;
+    // ── bot REST ──
+    if (p.startsWith('/api/v10/')) {
+      const path = p.slice(8);
+      if (req.headers.authorization !== 'Bot test-bot-token') return json(res, 401, { message: '401: Unauthorized', code: 0 });
+      if (path === '/users/@me') return json(res, 200, { id: '999', username: 'MK bot', avatar: null });
+      if (path === `/guilds/${G}`) return json(res, 200, { id: G, name: 'Magyar Közút Mezőkovácsházi Mérnökség', owner_id: '1', approximate_member_count: 4, approximate_presence_count: 2 });
+      if (path === `/guilds/${G}/roles`) return json(res, 200, [
+        { id: G, name: '@everyone', position: 0, color: 0, managed: false },
+        { id: '111', name: 'Dolgozó', position: 2, color: 0xee7203, managed: false },
+        { id: '222', name: 'Supervisor', position: 3, color: 0x1c4f93, managed: false },
+        { id: '444', name: 'MK bot', position: 5, color: 0, managed: true },
+        { id: '555', name: 'Tulaj', position: 9, color: 0xff0000, managed: false },
+      ]);
+      if (path === `/guilds/${G}/members/999`) return json(res, 200, { user: { id: '999' }, roles: ['444'] });
+      if (path === `/guilds/${G}/members` && req.method === 'GET') {
+        if (u.searchParams.get('after') !== '0') return json(res, 200, []);
+        return json(res, 200, [
+          { user: { id: '1', username: 'daniell5818', avatar: null }, nick: null, roles: ['555'] },
+          { user: { id: '3', username: 'dolgozo_jani', avatar: 'abc' }, nick: 'Jani', roles: ['111'] },
+          { user: { id: '7', username: 'uj_tag', global_name: 'Új Tag', avatar: null }, roles: [] },
+          { user: { id: '999', username: 'MK bot', bot: true }, roles: ['444'] },
+        ]);
+      }
+      let mm;
+      if ((mm = path.match(/^\/guilds\/\d+\/members\/(\w+)$/)) && req.method === 'PATCH') {
+        if (mm[1] === '1') return json(res, 403, { message: 'Missing Permissions', code: 50013 });
+        return json(res, 200, { user: { id: mm[1] }, nick: parsed?.nick });
+      }
+      if (/^\/guilds\/\d+\/members\/\w+\/roles\/\w+$/.test(path)) return json(res, 204);
+      if (/^\/applications\/\d+\/guilds\/\d+\/commands$/.test(path)) return json(res, 200, parsed);
+      return json(res, 404, { message: 'Unknown', code: 10004 });
+    }
+    // ── webhookok ──
+    if (req.method === 'DELETE') return json(res, 204);
     const id = String(++n);
-    res.end(JSON.stringify({ id, attachments: (m || req.method === 'GET') ? [{ url: 'https://cdn.example/test.png' }] : [], embeds: json?.embeds || [] }));
+    json(res, 200, { id, attachments: (m || req.method === 'GET') ? [{ url: 'https://cdn.example/test.png' }] : [], embeds: parsed?.embeds || [] });
   });
 }).listen(9999, () => console.log('mock discord on 9999'));
