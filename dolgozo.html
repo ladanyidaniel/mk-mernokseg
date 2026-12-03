@@ -2,1348 +2,565 @@
 <html lang="hu">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dolgozói Panel – MK Mérnökség</title>
-  <link rel="icon" type="image/png" href="assets/sarokLogo.png">
-  <script>history.replaceState(null,'','/mk-mernokseg/dolgozo');</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dolgozói panel – Mezőkovácsházi Mérnökség</title>
+  <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/mk.css">
+  <script src="assets/js/mk.js"></script>
   <style>
-    *{box-sizing:border-box;margin:0;padding:0}
-    body{font-family:Arial,sans-serif;background:#0f1826;color:#dce8f5;min-height:100vh}
-    header{background:#121d2e;border-bottom:1px solid #243347;padding:14px 28px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:50}
-    .brand{font-size:17px;font-weight:700}.brand span{color:#ef7a14}
-    .hdr-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-    .hdr-right a,.hdr-right button{background:#1a2c42;border:1px solid #2b4668;color:#8fa4bc;padding:6px 14px;border-radius:8px;font-size:13px;cursor:pointer;text-decoration:none}
-    .hdr-right a.hdr-admin{background:#0d2b1e;border-color:#166534;color:#86efac;font-weight:700}
-    .layout{display:flex;min-height:calc(100vh - 57px)}
-    .sidebar{width:240px;background:#0d1520;border-right:1px solid #1a2c42;padding:20px 0;flex-shrink:0}
-    .sidebar-section{padding:6px 18px;font-size:11px;color:#4a6580;text-transform:uppercase;letter-spacing:.08em;margin-top:14px}
-    .nav-item{display:flex;align-items:center;gap:10px;padding:10px 20px;cursor:pointer;font-size:14px;color:#8fa4bc;border-left:3px solid transparent;transition:.15s}
-    .nav-item:hover{background:#131f30;color:#dce8f5}
-    .nav-item.active{background:#131f30;color:#ef7a14;border-left-color:#ef7a14}
-    .nav-item .icon{font-size:16px;width:20px;text-align:center}
-    .main{flex:1;padding:28px 32px;overflow-y:auto}
-    .page{display:none}.page.active{display:block}
-    h2{font-size:20px;color:#ef7a14;margin-bottom:20px}
-    .panel{background:#162233;border:1px solid #243347;border-radius:16px;padding:24px;margin-bottom:24px}
-    .panel h3{font-size:15px;margin-bottom:14px;color:#dce8f5}
-    label{display:block;font-size:13px;color:#8fa4bc;margin-bottom:4px;margin-top:10px}
-    input,textarea,select{width:100%;padding:10px;border-radius:8px;border:1px solid #2b4668;background:#0f1826;color:#dce8f5;font-size:14px}
-    input:focus,textarea:focus,select:focus{outline:none;border-color:#ef7a14}
-    textarea{resize:vertical;min-height:80px}
-    .row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-    .btn{padding:11px 22px;border-radius:9px;border:none;font-size:14px;font-weight:700;cursor:pointer}
-    .btn-primary{background:#ef7a14;color:#fff;margin-top:14px;width:100%}
-    .btn-primary:disabled{opacity:.5;cursor:not-allowed}
-    .btn-sm{padding:5px 12px;border-radius:7px;border:none;font-size:12px;cursor:pointer;font-weight:700}
-    .btn-edit{background:#1a3a5c;color:#60a5fa}
-    .btn-del{background:#7f1d1d;color:#fca5a5}
-    .btn-green{background:#0d2b1e;color:#86efac;border:1px solid #166534}
-    .msg{border-radius:10px;padding:12px 16px;font-size:14px;margin-top:12px;display:none;line-height:1.5}
-    .msg-ok{background:#0d2b1e;border:1px solid #166534;color:#86efac}
-    .msg-err{background:#2c1215;border:1px solid #5c1a1a;color:#f87171}
-    .msg-loading{background:#1a2c42;border:1px solid #2b4668;color:#8fa4bc}
-    .spinner{display:inline-block;width:14px;height:14px;border:2px solid #8fa4bc;border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite;vertical-align:middle;margin-right:6px}
-    @keyframes spin{to{transform:rotate(360deg)}}
-    .dash-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:16px;margin-bottom:24px}
-    .dash-card{background:#162233;border:1px solid #243347;border-radius:14px;padding:20px;cursor:pointer;transition:.15s;text-align:center}
-    .dash-card:hover{border-color:#ef7a14;background:#1a2c3e}
-    .dash-card .dc-icon{font-size:28px;margin-bottom:8px}
-    .dash-card .dc-title{font-size:13px;font-weight:700;color:#dce8f5}
-    .feed-item{background:#0f1826;border:1px solid #1a2c42;border-radius:10px;padding:14px 16px;margin-bottom:10px}
-    .feed-title{font-size:14px;font-weight:700;color:#dce8f5;margin-bottom:4px}
-    .feed-meta{font-size:12px;color:#4a6580}
-    .badge{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
-    .badge-info{background:#0d1e2b;color:#60a5fa}
-    .badge-warn{background:#2c1e0e;color:#ffb86c}
-    .badge-ok{background:#0d2b1e;color:#86efac}
-    .badge-err{background:#2c1215;color:#f87171}
-    table{width:100%;border-collapse:collapse;font-size:13px}
-    th{text-align:left;padding:8px 10px;color:#8fa4bc;border-bottom:1px solid #243347}
-    td{padding:9px 10px;border-bottom:1px solid #1a2c42;vertical-align:middle}
-    .no-access{display:flex;align-items:center;justify-content:center;height:80vh;flex-direction:column;gap:16px}
-    .file-label{display:flex;align-items:center;gap:10px;padding:10px;border-radius:8px;border:1px dashed #2b4668;background:#0f1826;cursor:pointer;color:#8fa4bc;font-size:13px;margin-top:10px}
-    .file-label:hover{border-color:#ef7a14}
-    .file-label input{display:none}
-    .img-preview{max-width:100%;max-height:200px;border-radius:8px;margin-top:8px;display:none}
-    .acc-header{display:flex;justify-content:space-between;align-items:center;cursor:pointer;padding:12px 16px;background:#0f1826;border:1px solid #1a2c42;border-radius:10px;margin-bottom:6px}
-    .acc-header:hover{border-color:#2b4668}
-    .acc-body{display:none;padding:14px 16px;background:#0a1220;border:1px solid #1a2c42;border-top:none;border-radius:0 0 10px 10px;margin-bottom:6px}
-    .acc-body.open{display:block}
-    .proj-card{background:#0f1826;border:1px solid #1a2c42;border-radius:12px;padding:16px;margin-bottom:12px}
-    .proj-card:hover{border-color:#2b4668}
-    .proj-title{font-size:15px;font-weight:700;color:#dce8f5;margin-bottom:6px}
-    .proj-meta{font-size:12px;color:#4a6580;margin-bottom:10px}
-    .proj-desc{font-size:13px;color:#8fa4bc;margin-bottom:12px}
-    .member-chip{display:inline-flex;align-items:center;gap:5px;background:#1a2c42;border:1px solid #2b4668;border-radius:999px;padding:3px 10px;font-size:12px;color:#8fa4bc;margin:2px}
-    @media(max-width:700px){.layout{flex-direction:column}.sidebar{width:100%;border-right:none;border-bottom:1px solid #1a2c42;padding:8px 0}.main{padding:16px}.row{grid-template-columns:1fr}}
+    .app { display: grid; grid-template-columns: 250px 1fr; min-height: calc(100vh - 64px); }
+    .side { background: var(--beton-2); border-right: 1px solid var(--beton-3); padding: 18px 12px 40px; position: sticky; top: 64px; height: calc(100vh - 64px); overflow-y: auto; }
+    .side h4 { font-size: .8rem; color: var(--aszfalt-2); margin: 18px 10px 6px; font-weight: 800; }
+    .side h4:first-child { margin-top: 0; }
+    .side a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; color: var(--aszfalt); text-decoration: none; font-weight: 600; font-size: .95rem; }
+    .side a:hover { background: var(--beton); }
+    .side a[aria-current="page"] { background: var(--aszfalt); color: #fff; }
+    .side a .ic { width: 22px; text-align: center; }
+    .side a .count { margin-left: auto; background: var(--kozut); color: #fff; font-size: .75rem; font-weight: 800; border-radius: 999px; padding: 0 7px; }
+    .content { padding: 32px clamp(18px, 4vw, 48px) 60px; max-width: 980px; width: 100%; }
+    .content h2 { display: flex; align-items: center; gap: 10px; }
+    .intro { color: var(--aszfalt-2); margin: -4px 0 22px; max-width: 65ch; }
+    .page-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; flex-wrap: wrap; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 22px; }
+    .stat { background: #fff; border: 1px solid var(--beton-3); border-radius: var(--radius); padding: 14px 16px; text-decoration: none; color: inherit; }
+    a.stat:hover { border-color: var(--aszfalt-2); color: inherit; }
+    .stat b { display: block; font-size: 1.9rem; line-height: 1.1; }
+    .stat span { font-size: .88rem; color: var(--aszfalt-2); }
+    .stat.alert { border-color: var(--kozut); background: #fff6ee; }
+    .quick { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 24px; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .two .panel + .panel { margin-top: 0; }
+    .mini { display: grid; gap: 2px; }
+    .mini a { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--beton); text-decoration: none; color: inherit; }
+    .mini a:last-child { border-bottom: 0; }
+    .mini .t { font-weight: 700; }
+    .mini .badge { align-self: center; }
+    .toolbar { display: flex; gap: 10px; align-items: center; margin: 0 0 12px; flex-wrap: wrap; }
+    .toolbar label { font-size: .9rem; display: flex; gap: 6px; align-items: center; }
+    .toolbar input[type=checkbox] { width: auto; }
+    table.users { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--beton-3); border-radius: var(--radius); overflow: hidden; }
+    table.users th, table.users td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--beton); font-size: .95rem; }
+    table.users th { background: var(--beton-2); font-size: .85rem; color: var(--aszfalt-2); }
+    table.users td.u { display: flex; gap: 10px; align-items: center; font-weight: 700; }
+    table.users select { width: auto; padding: 6px 8px; }
+    .proj { background: #fff; border: 1px solid var(--beton-3); border-radius: var(--radius); padding: 18px; }
+    .proj + .proj { margin-top: 12px; }
+    .proj h3 { margin-bottom: 4px; }
+    .proj .members { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--beton); display: grid; gap: 8px; }
+    .proj .mrow { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+    .no-access { max-width: 520px; margin: 80px auto; text-align: center; padding: 0 20px; }
+    .mobile-nav { display: none; }
+    @media (max-width: 860px) {
+      .app { grid-template-columns: 1fr; }
+      .side { display: none; }
+      .mobile-nav { display: block; padding: 12px 18px 0; }
+      .two { grid-template-columns: 1fr; }
+      table.users .hide-sm { display: none; }
+    }
   </style>
 </head>
-<body>
-<header>
-  <div class="brand">MK <span>Dolgozói Panel</span></div>
-  <div class="hdr-right">
-    <span id="userName" style="font-size:13px;color:#8fa4bc"></span>
-    <a id="adminPanelBtn" href="/mk-mernokseg/admin" class="hdr-admin" style="display:none">🔧 Admin Panel</a>
-    <a href="/mk-mernokseg/">← Főoldal</a>
-    <button onclick="logout()">Kilépés</button>
-  </div>
-</header>
+<body data-page="panel">
+<header id="topbar"></header>
+<div id="root"><div class="no-access"><span class="spinner"></span></div></div>
 
-<div class="layout">
-  <nav class="sidebar" id="sidebar">
-    <div class="sidebar-section">Főoldal</div>
-    <div class="nav-item active" onclick="showPage('dashboard')" data-page="dashboard"><span class="icon">🏠</span> Dashboard</div>
+<dialog id="dlg">
+  <div class="dlg-head"><h3 id="dlgTitle"></h3><button class="close" aria-label="Bezárás" onclick="dlg.close()">×</button></div>
+  <div class="dlg-body" id="dlgBody"></div>
+</dialog>
 
-    <div class="sidebar-section">Projektek & Feladatok</div>
-    <div class="nav-item" onclick="showPage('projektek')" data-page="projektek"><span class="icon">📁</span> Projektek</div>
-    <div class="nav-item" onclick="showPage('feladatok')" data-page="feladatok"><span class="icon">✅</span> Feladataim</div>
-
-    <div class="sidebar-section">Felhívások</div>
-    <div class="nav-item" onclick="showPage('bejelentesek')" data-page="bejelentesek"><span class="icon">📢</span> Bejelentések</div>
-    <div class="nav-item" onclick="showPage('hirek')" data-page="hirek"><span class="icon">📰</span> Hírek</div>
-    <div class="nav-item" onclick="showPage('utasitasok')" data-page="utasitasok"><span class="icon">📋</span> Utasítások</div>
-
-    <div class="sidebar-section">Naplók</div>
-    <div class="nav-item" onclick="showPage('szolgalati')" data-page="szolgalati"><span class="icon">📓</span> Szolgálati napló</div>
-    <div class="nav-item" onclick="showPage('tankolas')" data-page="tankolas"><span class="icon">⛽</span> Tankolás napló</div>
-    <div class="nav-item" onclick="showPage('tarolo')" data-page="tarolo"><span class="icon">🏪</span> Tároló napló</div>
-
-    <div class="sidebar-section">Kérelmek</div>
-    <div class="nav-item" onclick="showPage('szabadsag')" data-page="szabadsag"><span class="icon">🏖️</span> Szabadság</div>
-    <div class="nav-item" onclick="showPage('felmondas')" data-page="felmondas"><span class="icon">📤</span> Felmondás</div>
-
-    <div class="sidebar-section">Egyéb</div>
-    <div class="nav-item" onclick="showPage('palyazatok')" data-page="palyazatok"><span class="icon">💡</span> Pályázatok</div>
-    <div class="nav-item" onclick="showPage('jelentes')" data-page="jelentes"><span class="icon">📊</span> Jelentés</div>
-  </nav>
-
-  <main class="main">
-
-    <!-- DASHBOARD -->
-    <div class="page active" id="page-dashboard">
-      <h2>👋 Üdvözöllek, <span id="dashName">...</span>!</h2>
-      <div class="dash-grid">
-        <div class="dash-card" onclick="showPage('projektek')"><div class="dc-icon">📁</div><div class="dc-title">Projektek</div></div>
-        <div class="dash-card" onclick="showPage('feladatok')"><div class="dc-icon">✅</div><div class="dc-title">Feladataim</div></div>
-        <div class="dash-card" onclick="showPage('bejelentesek')"><div class="dc-icon">📢</div><div class="dc-title">Bejelentések</div></div>
-        <div class="dash-card" onclick="showPage('hirek')"><div class="dc-icon">📰</div><div class="dc-title">Hírek</div></div>
-        <div class="dash-card" onclick="showPage('szolgalati')"><div class="dc-icon">📓</div><div class="dc-title">Szolgálati napló</div></div>
-        <div class="dash-card" onclick="showPage('tankolas')"><div class="dc-icon">⛽</div><div class="dc-title">Tankolás napló</div></div>
-        <div class="dash-card" onclick="showPage('tarolo')"><div class="dc-icon">🏪</div><div class="dc-title">Tároló napló</div></div>
-        <div class="dash-card" onclick="showPage('szabadsag')"><div class="dc-icon">🏖️</div><div class="dc-title">Szabadság</div></div>
-        <div class="dash-card" onclick="showPage('jelentes')"><div class="dc-icon">📊</div><div class="dc-title">Jelentés</div></div>
-        <div class="dash-card" onclick="showPage('palyazatok')"><div class="dc-icon">💡</div><div class="dc-title">Pályázatok</div></div>
-      </div>
-      <div class="panel">
-        <h3>📋 Legutóbbi tevékenységeim</h3>
-        <div id="recentActivity" style="color:#4a6580;font-size:13px">Betöltés...</div>
-      </div>
-    </div>
-
-    <!-- PROJEKTEK -->
-    <div class="page" id="page-projektek">
-      <h2>📁 Projektek</h2>
-      <div class="panel" id="projektCreatePanel" style="display:none">
-        <h3>➕ Új projekt létrehozása</h3>
-        <label>Projekt neve *</label><input type="text" id="projNev" placeholder="pl. Útlezárás – Május">
-        <label>Leírás *</label><textarea id="projLeiras" placeholder="Projekt részletei..."></textarea>
-        <label>Határidő</label><input type="date" id="projHatarido">
-        <label>Projekt kép (opcionális)</label>
-        <label class="file-label" for="projKep">📷 Kép feltöltése
-        <input type="file" id="projKep" accept="image/*" onchange="previewImg(this,'projKepPreview')">
-        </label>
-        <img id="projKepPreview" class="img-preview">
-        <button class="btn btn-primary" onclick="createProjekt()">📁 Projekt létrehozása</button>
-        <div class="msg" id="projCreateMsg"></div>
-      </div>
-      <div class="panel">
-        <h3>🔍 Projektek</h3>
-        <div id="projektekList" style="color:#4a6580;font-size:13px">Betöltés...</div>
-      </div>
-    </div>
-
-    <!-- FELADATOK -->
-    <div class="page" id="page-feladatok">
-      <h2>✅ Feladataim</h2>
-      <div class="panel">
-        <h3>📌 Hozzám rendelt feladatok</h3>
-        <div id="feladatokList" style="color:#4a6580;font-size:13px">Betöltés...</div>
-      </div>
-    </div>
-      <!-- BEJELENTÉSEK -->
-    <div class="page" id="page-bejelentesek">
-      <h2>📢 Bejelentések</h2>
-      <div class="panel">
-        <h3>📋 Összes bejelentés <span style="font-size:11px;color:#4a6580">(kattints a bővítéshez)</span></h3>
-        <div id="bejelentesekFeed"><div style="color:#4a6580;font-size:13px">Betöltés...</div></div>
-      </div>
-      <div class="panel" id="bejelentesPost" style="display:none">
-        <h3>✍️ Új bejelentés</h3>
-        <label>Cím *</label><input type="text" id="bejCim" placeholder="Bejelentés címe">
-        <label>Tartalom *</label><textarea id="bejTartalom" placeholder="Bejelentés szövege..."></textarea>
-        <button class="btn btn-primary" onclick="postBejelentes()">📢 Közzétesz</button>
-        <div class="msg" id="bejMsg"></div>
-      </div>
-    </div>
-
-    <!-- HÍREK -->
-    <div class="page" id="page-hirek">
-      <h2>📰 Hírek</h2>
-      <div class="panel">
-        <h3>📋 Összes hír <span style="font-size:11px;color:#4a6580">(kattints a bővítéshez)</span></h3>
-        <div id="hirekFeed"><div style="color:#4a6580;font-size:13px">Betöltés...</div></div>
-      </div>
-      <div class="panel" id="hirPost" style="display:none">
-        <h3>✍️ Új hír</h3>
-        <label>Cím *</label><input type="text" id="hirCim" placeholder="Hír címe">
-        <label>Tartalom *</label><textarea id="hirTartalom" placeholder="Hír szövege..."></textarea>
-        <button class="btn btn-primary" onclick="postHir()">📰 Közzétesz</button>
-        <div class="msg" id="hirMsg"></div>
-      </div>
-    </div>
-
-    <!-- UTASÍTÁSOK -->
-    <div class="page" id="page-utasitasok">
-      <h2>📋 Utasítások</h2>
-      <div class="panel">
-        <h3>📋 Összes utasítás <span style="font-size:11px;color:#4a6580">(kattints a bővítéshez)</span></h3>
-        <div id="utasitasokFeed"><div style="color:#4a6580;font-size:13px">Betöltés...</div></div>
-      </div>
-      <div class="panel" id="utasitasPost" style="display:none">
-        <h3>✍️ Új utasítás</h3>
-        <label>Cím *</label><input type="text" id="utasCim" placeholder="Utasítás címe">
-        <label>Tartalom *</label><textarea id="utasTartalom" placeholder="Utasítás szövege..."></textarea>
-        <button class="btn btn-primary" onclick="postUtasitas()">📋 Közzétesz</button>
-        <div class="msg" id="utasMsg"></div>
-      </div>
-    </div>
-
-    <!-- SZOLGÁLATI NAPLÓ -->
-    <div class="page" id="page-szolgalati">
-      <h2>📓 Szolgálati napló</h2>
-      <div class="panel">
-        <h3>➕ Új bejegyzés</h3>
-        <div class="row">
-          <div>
-            <label>Kezdete (dátum + idő) *</label>
-            <input type="datetime-local" id="svKezdete">
-          </div>
-          <div>
-            <label>Vége (dátum + idő) *</label>
-            <input type="datetime-local" id="svVege">
-          </div>
-        </div>
-        <label>Elvégzett tevékenység *</label>
-        <textarea id="svTevekenyseg" placeholder="Mit végeztem el..."></textarea>
-        <label>Megjegyzés</label>
-        <textarea id="svMegjegyzes" placeholder="Egyéb megjegyzések..."></textarea>
-        <button class="btn btn-primary" onclick="postSzolgalati()">💾 Rögzítés</button>
-        <div class="msg" id="svMsg"></div>
-      </div>
-      <div class="panel">
-        <h3>📚 Korábbi bejegyzések</h3>
-        <div id="svList" style="color:#4a6580;font-size:13px">Betöltés...</div>
-      </div>
-    </div>
-        <!-- TANKOLÁS NAPLÓ -->
-    <div class="page" id="page-tankolas">
-      <h2>⛽ Tankolás napló</h2>
-      <div class="panel">
-        <h3>➕ Tankolás rögzítése</h3>
-        <div class="row">
-          <div><label>Dátum *</label><input type="date" id="tankDatum"></div>
-          <div><label>Rendszám *</label><input type="text" id="tankRendszam" placeholder="pl. ABC-123"></div>
-        </div>
-        <div class="row">
-          <div><label>Liter *</label><input type="number" id="tankLiter" placeholder="pl. 42.5" step="0.1"></div>
-          <div><label>Összeg (Ft) *</label><input type="number" id="tankOsszeg" placeholder="pl. 18000"></div>
-        </div>
-        <label>Töltőállomás</label><input type="text" id="tankAllomas" placeholder="pl. MOL Budapest...">
-        <label>Megjegyzés</label><textarea id="tankMegjegyzes" placeholder="Egyéb info..."></textarea>
-        <label>Nyugta / Fotó</label>
-        <label class="file-label" for="tankKep">📷 Kép feltöltése <input type="file" id="tankKep" accept="image/*" onchange="previewImg(this,'tankPreview')"></label>
-        <img id="tankPreview" class="img-preview">
-        <button class="btn btn-primary" onclick="postTankolas()">⛽ Rögzítés</button>
-        <div class="msg" id="tankMsg"></div>
-      </div>
-      <div class="panel">
-        <h3>📚 Korábbi tankolások</h3>
-        <div id="tankList" style="color:#4a6580;font-size:13px">Betöltés...</div>
-      </div>
-    </div>
-
-    <!-- TÁROLÓ NAPLÓ -->
-    <div class="page" id="page-tarolo">
-      <h2>🏪 Tároló napló</h2>
-      <div class="panel">
-        <h3>➕ Tároló bejegyzés</h3>
-        <div class="row">
-          <div><label>Dátum *</label><input type="date" id="taroDatum"></div>
-          <div><label>Tároló azonosító</label><input type="text" id="taroAzon" placeholder="pl. T-01"></div>
-        </div>
-        <label>Művelet *</label>
-        <select id="taroMuvelet">
-          <option value="bevét">📦 Bevét</option>
-          <option value="kivét">📤 Kivét</option>
-          <option value="ellenőrzés">🔍 Ellenőrzés</option>
-          <option value="egyéb">📝 Egyéb</option>
-        </select>
-        <label>Leírás *</label><textarea id="taroLeiras" placeholder="Mit tároltunk, mennyit..."></textarea>
-        <label>Fotó</label>
-        <label class="file-label" for="taroKep">📷 Kép feltöltése <input type="file" id="taroKep" accept="image/*" onchange="previewImg(this,'taroPreview')"></label>
-        <img id="taroPreview" class="img-preview">
-        <button class="btn btn-primary" onclick="postTarolo()">🏪 Rögzítés</button>
-        <div class="msg" id="taroMsg"></div>
-      </div>
-      <div class="panel">
-        <h3>📚 Korábbi bejegyzések</h3>
-        <div id="taroList" style="color:#4a6580;font-size:13px">Betöltés...</div>
-      </div>
-    </div>
-
-    <!-- SZABADSÁG -->
-    <div class="page" id="page-szabadsag">
-      <h2>🏖️ Szabadság kérvényezés</h2>
-      <div class="panel">
-        <h3>📝 Kérelem beküldése</h3>
-        <div class="row">
-          <div><label>Kezdő dátum *</label><input type="date" id="szabKezd"></div>
-          <div><label>Záró dátum *</label><input type="date" id="szabVeg"></div>
-        </div>
-        <label>Szabadság típusa</label>
-        <select id="szabTipus">
-          <option value="éves szabadság">🏖️ Éves szabadság</option>
-          <option value="betegszabadság">🏥 Betegszabadság</option>
-          <option value="rendkívüli">⚡ Rendkívüli</option>
-          <option value="fizetés nélküli">💸 Fizetés nélküli</option>
-        </select>
-        <label>Indoklás</label><textarea id="szabIndok" placeholder="Opcionális indoklás..."></textarea>
-        <button class="btn btn-primary" onclick="postSzabadsag()">🏖️ Kérelem beküldése</button>
-        <div class="msg" id="szabMsg"></div>
-      </div>
-    </div>
-
-    <!-- FELMONDÁS -->
-    <div class="page" id="page-felmondas">
-      <h2>📤 Felmondás</h2>
-      <div class="panel" style="border-color:#5c1a1a">
-        <h3 style="color:#f87171">⚠️ Felmondási nyilatkozat</h3>
-        <p style="font-size:13px;color:#8fa4bc;margin-bottom:14px">Ez a nyilatkozat azonnal eljut a feletteseidhez. Kérjük, fontold meg alaposan.</p>
-        <label>Utolsó munkanap *</label><input type="date" id="felmDatum">
-        <label>Indoklás *</label><textarea id="felmIndok" placeholder="Miért mondasz fel..."></textarea>
-        <button class="btn btn-primary" style="background:#c0392b" onclick="postFelmondas()">📤 Felmondás beküldése</button>
-        <div class="msg" id="felmMsg"></div>
-      </div>
-    </div>
-
-    <!-- PÁLYÁZATOK -->
-    <div class="page" id="page-palyazatok">
-      <h2>💡 Pályázatok / Ötletláda</h2>
-      <div class="panel">
-        <h3>➕ Új pályázat / ötlet beküldése</h3>
-        <label>Cím *</label><input type="text" id="palyCim" placeholder="Pályázat / ötlet neve">
-        <label>Leírás *</label><textarea id="palyLeiras" placeholder="Részletes leírás..." style="min-height:120px"></textarea>
-        <label>Kategória</label>
-        <select id="palyKategoria">
-          <option value="ötlet">💡 Ötlet</option>
-          <option value="fejlesztés">🔧 Fejlesztési javaslat</option>
-          <option value="pályázat">📄 Pályázat</option>
-          <option value="egyéb">📝 Egyéb</option>
-        </select>
-        <button class="btn btn-primary" onclick="postPalyazat()">💡 Beküldés</button>
-        <div class="msg" id="palyMsg"></div>
-      </div>
-      <div class="panel">
-        <h3>📋 Összes pályázat / ötlet</h3>
-        <div id="palyazatokList" style="color:#4a6580;font-size:13px">Betöltés...</div>
-      </div>
-    </div>
-
-    <!-- JELENTÉS -->
-    <div class="page" id="page-jelentes">
-      <h2>📊 Jelentés beküldése</h2>
-      <div class="panel">
-        <h3>➕ Új jelentés</h3>
-        <label>Cím *</label><input type="text" id="jelCim" placeholder="Jelentés témája">
-        <label>Leírás *</label><textarea id="jelLeiras" placeholder="Részletes jelentés..." style="min-height:120px"></textarea>
-        <label>Fotó / Melléklet</label>
-        <label class="file-label" for="jelKep">📷 Kép csatolása <input type="file" id="jelKep" accept="image/*" onchange="previewImg(this,'jelPreview')"></label>
-        <img id="jelPreview" class="img-preview">
-        <button class="btn btn-primary" onclick="postJelentes()">📊 Jelentés beküldése</button>
-        <div class="msg" id="jelMsg"></div>
-      </div>
-    </div>
-
-  </main>
-</div>
-
-<!-- NO ACCESS -->
-<div class="no-access" id="noAccess" style="display:none">
-  <h2>⛔ Nincs hozzáférésed</h2>
-  <p style="color:#8fa4bc">Ez az oldal csak regisztrált dolgozók számára elérhető.</p>
-  <a href="/mk-mernokseg/" style="color:#ef7a14">Vissza a főoldalra</a>
-</div>
 <script>
-const WORKER = 'https://mk.gekox1111.workers.dev';
-const WH = {
-  bejelentesek: 'https://discord.com/api/webhooks/1506968205904838726/3G8wdNzRThxf9qAbIlOCE8M0JZzgo54qIy_anHiq8eMYrRCoySptozEGWRfiuXg8qbtH',
-  hirek:        'https://discord.com/api/webhooks/1506968697817006112/eS8hCgnz670DE3wSTd-wJUXZ8fWwJOOCa2BDqPoeuTTU-MzDr0VHWtqA1qQ9tZ1xzKoG',
-  palyazatok:   'https://discord.com/api/webhooks/1506968768692224011/IjerB1tlXS9eeT9E2fjUaylgB9cOEGQHM-j81qgGSUITlBP43jFFTPMChjt8RTG6Fr9A',
-  eredmenyek:   'https://discord.com/api/webhooks/1506968846907474001/oDeLw3acxxq5tMnZViV39uaEUG_5C9kQCvW_izpM2vyEA3UQkpQcdmdawB3fbcFaiceu',
-  feladatok:    'https://discord.com/api/webhooks/1506968910208045196/5E11xop9yTyfwMNjNFLxPD-YsffXg55frVJ58fRrKS8HOxH_Po6EGoBPh7t3-FwjXWxP',
-  jelentes:     'https://discord.com/api/webhooks/1506969044853588129/lmX9gaou-OkwEcN1OrV2Fo4rVnIlEJaQ8Sm8jydoqvjo_sfbeIuhZtQotfrrg2rp7b98',
-  projektek:    'https://discord.com/api/webhooks/1506969179994194070/7pDAUSoDJx8hw5weMvE8yhpRIuxR0C2rGDtpejWayo7suTCy8RXLEcdJwUDmY0vIURbP',
-  utasitasok:   'https://discord.com/api/webhooks/1506969292342558770/oQeVf_c81uhsJGOeAMO75fJaxrsyQgGx4zD5GYFV0tpO-u_LYgMyjRCWn9KvEqSNp4z0',
-  svJelentes:   'https://discord.com/api/webhooks/1506969412643717210/-ILvEaKX6heAf_EH8MuROOGv5UAOT4IK8uicIMejp3zgXFjRijDFq6fkCXKhxBuyStM9',
-  tankolas:     'https://discord.com/api/webhooks/1507036079860092928/t54hN8koMvjLewl0o_VjbRmKJNi9R104tCRKmdhIBXLB-Tlcuo-LpAmP6rC0XRgHtvjK',
-  engedelyek:   'https://discord.com/api/webhooks/1506969646627033190/i93o2u7v_iUQIEUkDV-qSXS0WMgchlm6WQf75DhCcGGazJ64uBj97_XxNeMHOaVD8cOJ',
-  tarolo:       'https://discord.com/api/webhooks/1506969713736155271/eF728qX2e0yWBHYVHtZLbhG45VNK5yvZwRXmz4DWLY0pAVPY_8CF0uaKEjeY8b_bqHM1',
-  szabadsag:    'https://discord.com/api/webhooks/1506969803636736094/NbDYxNBP1Yjktl4ZQJA4aiWZJzgrAWkQrg8vhuA9IwvA3KTeoWgCP0m9cGZfAqkBMzQq',
-  felmondas:    'https://discord.com/api/webhooks/1506969892233023560/mBJso4pIm6x9awluCjmCwZURYsT-9FkEJOLLK4dC-tbE3FKzd9ScsXtLsmqxhlgUeT3o',
-  szolgalati:   'https://discord.com/api/webhooks/1507035970912911500/FgoLeD6so-1lsWC5I7THnbhGIY4D9JwyACDVs0FBo4MvPtFDjPJXS9PJNxk5C7Au44v6'
+const { api, esc, fmt, toast, loginUrl, avatar } = MK;
+let META = null, USER = null, STATS = {};
+const dlg = document.getElementById('dlg');
+
+// Rövid magyarázat minden oldal tetejére
+const INTRO = {
+  bejelentes: 'A vezetőség hivatalos bejelentései. A Discord #bejelentések csatornán is megjelennek.',
+  hir: 'Hírek a mérnökség életéből.',
+  utasitas: 'Kötelező érvényű utasítások. Olvasd el őket a szolgálat előtt.',
+  szolgalati: 'Rögzítsd, mikor és mit dolgoztál. A vezetőség ez alapján látja az aktivitásodat.',
+  tankolas: 'Minden tankolást rögzíts. A nyugta fotója a Discordra kerül.',
+  tarolo: 'Mi került be a tárolóba, és mi jött ki onnan.',
+  jelentes: 'Úthiba, baleset vagy más esemény jelentése a vezetőségnek.',
+  szabadsag: 'A kérelmet egy supervisor bírálja el. A döntésről itt és a Discordon is értesülsz.',
+  felmondas: 'A felmondásod azonnal eljut a vezetőséghez.',
+  palyazat: 'Van egy ötleted, ami jobbá tenné a munkát? Írd le, és a vezetőség elbírálja.',
 };
 
-const LS = {
-  bejelentesek: 'mk_feed_bej',
-  hirek:        'mk_feed_hir',
-  utasitasok:   'mk_feed_utas',
-  palyazatok:   'mk_feed_paly',
-  szolgalati:   'mk_feed_sv',
-  tankolas:     'mk_feed_tank',
-  tarolo:       'mk_feed_taro'
-};
-
-let token = localStorage.getItem('mk_token');
-let user = null;
-
-// ── HELPERS ──────────────────────────────────────────────────────────────
-function showMsg(id, type, html) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.className = 'msg ' + (type==='ok' ? 'msg-ok' : type==='loading' ? 'msg-loading' : 'msg-err');
-  el.innerHTML = html;
-  el.style.display = 'block';
-}
-function hideMsg(id) { const el = document.getElementById(id); if(el) el.style.display='none'; }
-function val(id) { return document.getElementById(id)?.value?.trim() || ''; }
-function now() { return new Date().toLocaleString('hu-HU', { timeZone: 'Europe/Budapest' }); }
-function today() { return new Date().toISOString().split('T')[0]; }
-function nowDT() {
-  const d = new Date();
-  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-  return d.toISOString().slice(0,16);
+// ── Navigáció ───────────────────────────────────────────────────────
+function navGroups() {
+  const k = META.kinds;
+  const byGroup = g => Object.entries(k).filter(([, d]) => d.group === g).map(([id, d]) => [id, d.icon, d.label]);
+  const groups = [
+    ['', [['attekintes', '🏠', 'Áttekintés']]],
+    ['Hírfolyam', byGroup('feed')],
+    ['Naplók', byGroup('naplo')],
+    ['Kérelmek', [...byGroup('kerelem'), ...byGroup('otlet')]],
+    ['Csapat', [['projektek', '📁', 'Projektek']]],
+  ];
+  if (USER.isStaff) groups.push(['Vezetés', [['jovahagyas', '✅', 'Jóváhagyások'], ['esemenyek', '📅', 'Események'], ['felhasznalok', '👥', 'Felhasználók']]]);
+  return groups;
 }
 
-function previewImg(input, previewId) {
-  const preview = document.getElementById(previewId);
-  if (input.files && input.files[0]) {
-    const reader = new FileReader();
-    reader.onload = e => { preview.src = e.target.result; preview.style.display = 'block'; };
-    reader.readAsDataURL(input.files[0]);
+function renderNav(active) {
+  const side = document.getElementById('side');
+  side.innerHTML = navGroups().map(([title, items]) => `
+    ${title ? `<h4>${title}</h4>` : ''}
+    ${items.map(([id, ic, label]) => `<a href="#${id}" ${id === active ? 'aria-current="page"' : ''}><span class="ic">${ic}</span>${label}${id === 'jovahagyas' && STATS.pending_requests ? `<span class="count">${STATS.pending_requests}</span>` : ''}</a>`).join('')}`).join('');
+  const sel = document.getElementById('mnav');
+  sel.innerHTML = navGroups().flatMap(([, items]) => items).map(([id, ic, label]) => `<option value="${id}" ${id === active ? 'selected' : ''}>${ic} ${label}</option>`).join('');
+}
+
+function route() {
+  const page = location.hash.slice(1) || 'attekintes';
+  renderNav(page);
+  const main = document.getElementById('main');
+  main.innerHTML = '<div class="skeleton"></div>';
+  window.scrollTo(0, 0);
+  if (page === 'attekintes') return pageOverview(main);
+  if (page === 'projektek') return pageProjects(main);
+  if (page === 'jovahagyas' && USER.isStaff) return pageApprovals(main);
+  if (page === 'esemenyek' && USER.isStaff) return pageEvents(main);
+  if (page === 'felhasznalok' && USER.isStaff) return pageUsers(main);
+  if (META.kinds[page]) return pageKind(main, page);
+  main.innerHTML = '<div class="empty"><strong>Ez az oldal nem létezik.</strong><a href="#attekintes">Vissza az áttekintéshez</a></div>';
+}
+
+// ── Űrlap a mezőleírásból ──────────────────────────────────────────
+function localNow() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
+
+function fieldHtml(f, val) {
+  const id = 'f_' + f.k;
+  let v = val ?? (f.default === 'now' ? localNow() : f.default === 'today' ? localNow().slice(0, 10) : '');
+  const req = f.req ? 'required' : '';
+  let input;
+  if (f.type === 'textarea') input = `<textarea id="${id}" name="${f.k}" ${req} maxlength="3500">${esc(v)}</textarea>`;
+  else if (f.type === 'select') input = `<select id="${id}" name="${f.k}" ${req}>${f.options.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  else {
+    const type = { datetime: 'datetime-local', date: 'date', number: 'number' }[f.type] || 'text';
+    input = `<input id="${id}" name="${f.k}" type="${type}" ${f.type === 'number' ? 'step="any" min="0"' : ''} ${req} value="${esc(v)}" placeholder="${esc(f.ph || '')}" maxlength="200">`;
   }
+  return `<div class="field"><label for="${id}">${esc(f.label)}${f.req ? ' <span class="req" aria-hidden="true">*</span>' : ''}</label>${input}</div>`;
 }
 
-async function sendWebhook(url, payload) {
-  try {
-    await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-  } catch(e) { console.warn('Webhook hiba:', e); }
+function formHtml(kind) {
+  const d = META.kinds[kind];
+  const short = d.fields.filter(f => f.type !== 'textarea');
+  const long = d.fields.filter(f => f.type === 'textarea');
+  return `<form class="form" data-kind="${kind}">
+    ${short.length ? `<div class="row">${short.map(f => fieldHtml(f)).join('')}</div>` : ''}
+    ${long.map(f => fieldHtml(f)).join('')}
+    ${d.image ? `<label class="file-drop"><input type="file" name="file" accept="image/*" hidden><span class="ic">📷</span><span class="fname muted">Kép csatolása (nem kötelező, max. 8 MB)</span></label>` : ''}
+    <div class="form-actions"><button class="btn">${d.group === 'feed' ? 'Közzététel' : d.status ? 'Beküldés' : 'Rögzítés'}</button><span class="small muted">A beküldés a Discordra is kikerül.</span></div>
+  </form>`;
 }
 
-function buildEmbed(title, color, fields, footer) {
-  return {
-    embeds: [{
-      title,
-      color,
-      fields: fields.map(f => ({ name: f[0], value: String(f[1]||'—'), inline: f[2]||false })),
-      footer: { text: footer || `${user?.username || 'Ismeretlen'} • ${now()}` },
-      timestamp: new Date().toISOString()
-    }]
+function bindForm(form, onDone) {
+  const fileIn = form.querySelector('input[type=file]');
+  if (fileIn) fileIn.onchange = () => {
+    const f = fileIn.files[0], drop = form.querySelector('.file-drop');
+    drop.querySelector('img')?.remove();
+    if (!f) { drop.querySelector('.fname').textContent = 'Kép csatolása (nem kötelező, max. 8 MB)'; return; }
+    if (f.size > 8 * 1024 * 1024) { toast('A kép legfeljebb 8 MB lehet.', 'err'); fileIn.value = ''; return; }
+    drop.querySelector('.fname').textContent = f.name;
+    const img = document.createElement('img'); img.src = URL.createObjectURL(f); drop.querySelector('.ic').replaceWith(img);
+  };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const kind = form.dataset.kind, d = META.kinds[kind];
+    if (d.confirm && !confirm(d.confirm)) return;
+    const fields = {};
+    d.fields.forEach(f => { fields[f.k] = form.elements[f.k].value; });
+    const btn = form.querySelector('button.btn'), label = btn.textContent;
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Küldés…';
+    try {
+      const file = fileIn?.files[0];
+      let res;
+      if (file) {
+        const fd = new FormData(); fd.append('kind', kind); fd.append('fields', JSON.stringify(fields)); fd.append('file', file);
+        res = await api('/posts', { method: 'POST', form: fd });
+      } else res = await api('/posts', { method: 'POST', body: { kind, fields } });
+      toast(res.discord ? `${d.label}: elmentve, és kikerült a Discordra.` : `${d.label}: elmentve. (A Discord most nem érhető el.)`);
+      form.reset();
+      d.fields.forEach(f => { if (f.default) form.elements[f.k].value = f.default === 'now' ? localNow() : localNow().slice(0, 10); });
+      if (fileIn) fileIn.onchange();
+      onDone?.();
+    } catch (err) { toast(err.message, 'err'); }
+    btn.disabled = false; btn.textContent = label;
   };
 }
 
-// ── NAVIGÁCIÓ ─────────────────────────────────────────────────────────────
-function showPage(name) {
-  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-  const pg = document.getElementById('page-' + name);
-  if (pg) pg.classList.add('active');
-  const nav = document.querySelector(`.nav-item[data-page="${name}"]`);
-  if (nav) nav.classList.add('active');
-  if (name === 'bejelentesek') renderFeed('bejelentesekFeed', LS.bejelentesek);
-  if (name === 'hirek')        renderFeed('hirekFeed', LS.hirek);
-  if (name === 'utasitasok')   renderFeed('utasitasokFeed', LS.utasitasok);
-  if (name === 'palyazatok')   renderPalyazatok();
-  if (name === 'szolgalati')   renderNaplo('svList', LS.szolgalati);
-  if (name === 'tankolas')     renderNaplo('tankList', LS.tankolas);
-  if (name === 'tarolo')       renderNaplo('taroList', LS.tarolo);
-  if (name === 'projektek')    loadProjektek();
-  if (name === 'feladatok')    loadFeladatok();
-}
+// ── Bejegyzés megjelenítése ─────────────────────────────────────────
+const STATUS = { pending: 'Függőben', approved: 'Elfogadva', rejected: 'Elutasítva' };
 
-// ── FEED RENDER ───────────────────────────────────────────────────────────
-function renderFeed(containerId, lsKey) {
-  const container = document.getElementById(containerId);
-  const items = JSON.parse(localStorage.getItem(lsKey) || '[]');
-  if (!items.length) { container.innerHTML = '<div style="color:#4a6580;font-size:13px">Még nincs bejegyzés.</div>'; return; }
-  container.innerHTML = [...items].reverse().map((item, i) => `
-    <div class="acc-header" onclick="toggleAcc('acc-${lsKey}-${i}')">
-      <div>
-        <div style="font-size:14px;font-weight:700;color:#dce8f5">${item.cim}</div>
-        <div style="font-size:12px;color:#4a6580">${item.datum} • ${item.szerzo || 'Ismeretlen'}</div>
-      </div>
-      <span style="color:#4a6580">▼</span>
-    </div>
-    <div class="acc-body" id="acc-${lsKey}-${i}">
-      <div style="font-size:13px;color:#8fa4bc;white-space:pre-wrap">${item.tartalom}</div>
-      ${(user?.isAdmin || user?.isSupervisor || item.userId === user?.id) ? `
-        <div style="margin-top:10px;display:flex;gap:8px">
-          <button class="btn-sm btn-edit" onclick="editFeedItem('${lsKey}',${items.length-1-i})">✏️ Szerk.</button>
-          <button class="btn-sm btn-del" onclick="deleteFeedItem('${lsKey}',${items.length-1-i})">🗑️ Töröl</button>
-        </div>` : ''}
-    </div>
-  `).join('');
-}
-
-function toggleAcc(id) {
-  const el = document.getElementById(id);
-  if(el) el.classList.toggle('open');
-}
-
-function deleteFeedItem(lsKey, idx) {
-  if(!confirm('Biztosan törlöd?')) return;
-  const items = JSON.parse(localStorage.getItem(lsKey) || '[]');
-  items.splice(idx, 1);
-  localStorage.setItem(lsKey, JSON.stringify(items));
-  const map = {
-    [LS.bejelentesek]: 'bejelentesekFeed',
-    [LS.hirek]:        'hirekFeed',
-    [LS.utasitasok]:   'utasitasokFeed'
-  };
-  const cid = map[lsKey];
-  if(cid) renderFeed(cid, lsKey);
-  else if(lsKey === LS.szolgalati) renderNaplo('svList', LS.szolgalati);
-  else if(lsKey === LS.tankolas)   renderNaplo('tankList', LS.tankolas);
-  else if(lsKey === LS.tarolo)     renderNaplo('taroList', LS.tarolo);
-}
-
-function editFeedItem(lsKey, idx) {
-  const items = JSON.parse(localStorage.getItem(lsKey) || '[]');
-  const item = items[idx]; if(!item) return;
-  const newCim = prompt('Cím:', item.cim); if(newCim === null) return;
-  const newTart = prompt('Tartalom:', item.tartalom); if(newTart === null) return;
-  items[idx].cim = newCim;
-  items[idx].tartalom = newTart;
-  localStorage.setItem(lsKey, JSON.stringify(items));
-  const map = {
-    [LS.bejelentesek]: 'bejelentesekFeed',
-    [LS.hirek]:        'hirekFeed',
-    [LS.utasitasok]:   'utasitasokFeed'
-  };
-  const cid = map[lsKey];
-  if(cid) renderFeed(cid, lsKey);
-}
-
-function saveFeedItem(lsKey, item) {
-  const items = JSON.parse(localStorage.getItem(lsKey) || '[]');
-  items.push(item);
-  localStorage.setItem(lsKey, JSON.stringify(items));
-}
-
-function renderNaplo(containerId, lsKey) {
-  const container = document.getElementById(containerId);
-  if(!container) return;
-  const items = JSON.parse(localStorage.getItem(lsKey) || '[]');
-  if (!items.length) { container.innerHTML = '<div style="color:#4a6580;font-size:13px">Még nincs bejegyzés.</div>'; return; }
-  container.innerHTML = [...items].reverse().map((item, i) => {
-    const cim = item.kezdete
-      ? `${item.kezdete.replace('T',' ')} → ${item.vege ? item.vege.replace('T',' ') : '?'}`
-      : (item.datum || item.cim || '—');
-    return `
-      <div class="acc-header" onclick="toggleAcc('naplo-${lsKey}-${i}')">
-        <div>
-          <div style="font-size:14px;font-weight:700;color:#dce8f5">${cim} ${item.rendszam ? '• '+item.rendszam : ''}</div>
-          <div style="font-size:12px;color:#4a6580">${item.rogzitveKor || ''}</div>
-        </div>
-        <span style="color:#4a6580">▼</span>
-      </div>
-      <div class="acc-body" id="naplo-${lsKey}-${i}">
-        ${Object.entries(item)
-          .filter(([k]) => !['rogzitveKor','userId'].includes(k))
-          .map(([k,v]) => `<div style="font-size:12px;margin-bottom:4px"><span style="color:#4a6580">${k}:</span> <span style="color:#dce8f5">${v}</span></div>`)
-          .join('')}
-        ${item.userId === user?.id || user?.isAdmin ? `
-          <div style="margin-top:10px">
-            <button class="btn-sm btn-del" onclick="deleteNaplo('${lsKey}',${items.length-1-i})">🗑️ Töröl</button>
-          </div>` : ''}
-      </div>`;
+function postHtml(p, { showKind = false, open = false } = {}) {
+  const d = META.kinds[p.kind];
+  const own = p.user_id === USER.id;
+  const kv = d.fields.filter(f => f.k !== 'title' && f.k !== 'body' && p.data[f.k]).map(f => {
+    let v = p.data[f.k];
+    if (f.type === 'datetime') v = v.replace('T', ' ');
+    if (f.k === 'liter') v += ' L';
+    if (f.k === 'osszeg') v = Number(v).toLocaleString('hu-HU') + ' Ft';
+    return `<dt>${esc(f.label)}</dt><dd>${esc(v)}</dd>`;
   }).join('');
+  const editable = d.fields.some(f => f.k === 'title') && (USER.isStaff || own) && (!d.status || p.status === 'pending');
+  const deletable = USER.isAdmin || (USER.isSupervisor && d.group !== 'kerelem') || (own && (!d.status || p.status === 'pending'));
+  const decide = USER.isStaff && d.status && p.status === 'pending';
+  const bodyLabel = d.fields.find(f => f.k === 'body')?.label;
+  return `<details class="item" ${open ? 'open' : ''} data-id="${p.id}">
+    <summary>
+      <span aria-hidden="true">${d.icon}</span>
+      <span class="grow"><span class="title">${esc(p.title)}</span>
+        <span class="meta"> — ${showKind ? esc(d.label) + ', ' : ''}${esc(p.username)}, ${fmt.ago(p.created_at)}${p.has_image ? ', 📎 kép' : ''}</span></span>
+      ${d.status ? `<span class="badge ${p.status}">${STATUS[p.status]}</span>` : ''}
+    </summary>
+    <div class="body">
+      ${kv ? `<dl class="kv">${kv}</dl>` : ''}
+      ${p.body ? `${d.group !== 'feed' && bodyLabel ? `<div class="small muted">${esc(bodyLabel)}</div>` : ''}<div class="text">${esc(p.body)}</div>` : ''}
+      ${p.image_url ? `<a href="${esc(p.image_url)}" target="_blank" rel="noopener"><img class="thumb" src="${esc(p.image_url)}" alt="Csatolt kép" loading="lazy"></a>` : ''}
+      ${p.status && p.status !== 'pending' ? `<div class="note ${p.status}"><b>${STATUS[p.status]}</b> – ${esc(p.decided_by || '')}${p.status_note ? ': ' + esc(p.status_note) : ''}</div>` : ''}
+      <div class="actions">
+        ${decide ? `<button class="btn green sm" data-act="approve">Elfogadom</button><button class="btn red sm" data-act="reject">Elutasítom</button>` : ''}
+        ${editable ? `<button class="linkbtn" data-act="edit">Szerkesztés</button>` : ''}
+        ${deletable ? `<button class="linkbtn danger" data-act="delete">Törlés</button>` : ''}
+        <span class="small muted">${fmt.dt(p.created_at)}${p.updated_at && p.updated_at - p.created_at > 5000 ? ', szerkesztve' : ''}</span>
+      </div>
+    </div>
+  </details>`;
 }
 
-function deleteNaplo(lsKey, idx) {
-  if(!confirm('Biztosan törlöd?')) return;
-  const items = JSON.parse(localStorage.getItem(lsKey) || '[]');
-  items.splice(idx, 1);
-  localStorage.setItem(lsKey, JSON.stringify(items));
-  if(lsKey === LS.szolgalati) renderNaplo('svList', LS.szolgalati);
-  else if(lsKey === LS.tankolas) renderNaplo('tankList', LS.tankolas);
-  else if(lsKey === LS.tarolo)   renderNaplo('taroList', LS.tarolo);
-}
-  // ── POST BEJELENTÉS ───────────────────────────────────────────────────────
-async function postBejelentes() {
-  const cim = val('bejCim'), tartalom = val('bejTartalom');
-  if(!cim || !tartalom) { showMsg('bejMsg','err','❌ Minden mező kötelező!'); return; }
-  showMsg('bejMsg','loading','<span class="spinner"></span> Küldés...');
-  const item = { cim, tartalom, datum: now(), szerzo: user?.username, userId: user?.id };
-  saveFeedItem(LS.bejelentesek, item);
-  await sendWebhook(WH.bejelentesek, buildEmbed('📢 Új bejelentés: '+cim, 0xef7a14, [
-    ['Tartalom', tartalom],
-    ['Közzétette', user?.username]
-  ]));
-  document.getElementById('bejCim').value = '';
-  document.getElementById('bejTartalom').value = '';
-  showMsg('bejMsg','ok','✅ Bejelentés közzétéve!');
-  renderFeed('bejelentesekFeed', LS.bejelentesek);
-}
-
-// ── POST HÍR ─────────────────────────────────────────────────────────────
-async function postHir() {
-  const cim = val('hirCim'), tartalom = val('hirTartalom');
-  if(!cim || !tartalom) { showMsg('hirMsg','err','❌ Minden mező kötelező!'); return; }
-  showMsg('hirMsg','loading','<span class="spinner"></span> Küldés...');
-  const item = { cim, tartalom, datum: now(), szerzo: user?.username, userId: user?.id };
-  saveFeedItem(LS.hirek, item);
-  await sendWebhook(WH.hirek, buildEmbed('📰 Új hír: '+cim, 0x3b82f6, [
-    ['Tartalom', tartalom],
-    ['Közzétette', user?.username]
-  ]));
-  document.getElementById('hirCim').value = '';
-  document.getElementById('hirTartalom').value = '';
-  showMsg('hirMsg','ok','✅ Hír közzétéve!');
-  renderFeed('hirekFeed', LS.hirek);
-}
-
-// ── POST UTASÍTÁS ─────────────────────────────────────────────────────────
-async function postUtasitas() {
-  const cim = val('utasCim'), tartalom = val('utasTartalom');
-  if(!cim || !tartalom) { showMsg('utasMsg','err','❌ Minden mező kötelező!'); return; }
-  showMsg('utasMsg','loading','<span class="spinner"></span> Küldés...');
-  const item = { cim, tartalom, datum: now(), szerzo: user?.username, userId: user?.id };
-  saveFeedItem(LS.utasitasok, item);
-  await sendWebhook(WH.utasitasok, buildEmbed('📋 Új utasítás: '+cim, 0x8b5cf6, [
-    ['Tartalom', tartalom],
-    ['Kiadta', user?.username]
-  ]));
-  document.getElementById('utasCim').value = '';
-  document.getElementById('utasTartalom').value = '';
-  showMsg('utasMsg','ok','✅ Utasítás közzétéve!');
-  renderFeed('utasitasokFeed', LS.utasitasok);
-}
-
-// ── POST SZOLGÁLATI NAPLÓ ─────────────────────────────────────────────────
-async function postSzolgalati() {
-  const kezdete = val('svKezdete');
-  const vege    = val('svVege');
-  const tev     = val('svTevekenyseg');
-  const megj    = val('svMegjegyzes');
-  if(!kezdete || !vege || !tev) {
-    showMsg('svMsg','err','❌ Kezdete, vége és tevékenység kötelező!'); return;
-  }
-  if(new Date(vege) < new Date(kezdete)) {
-    showMsg('svMsg','err','❌ A vége nem lehet korábbi a kezdeténél!'); return;
-  }
-  showMsg('svMsg','loading','<span class="spinner"></span> Rögzítés...');
-  const item = {
-    kezdete: kezdete.replace('T',' '),
-    vege:    vege.replace('T',' '),
-    'tevékenység': tev,
-    'megjegyzés':  megj || '—',
-    rogzitveKor: now(),
-    userId: user?.id
+function bindPostActions(container, posts, reload) {
+  container.onclick = async e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const id = b.closest('.item').dataset.id;
+    const p = posts.find(x => x.id === id);
+    const act = b.dataset.act;
+    if (act === 'delete') {
+      if (!confirm('Biztosan törlöd? A Discordról is eltűnik.')) return;
+      try { await api('/posts/delete', { method: 'POST', body: { id } }); toast('Törölve.'); reload(); } catch (err) { toast(err.message, 'err'); }
+    }
+    if (act === 'edit') {
+      const d = META.kinds[p.kind];
+      openDialog('Szerkesztés', `<form class="form" id="editForm">${d.fields.filter(f => f.k === 'title' || f.k === 'body').map(f => fieldHtml(f, f.k === 'title' ? p.title : p.body)).join('')}<div class="form-actions"><button class="btn">Mentés</button></div></form>`);
+      document.getElementById('editForm').onsubmit = async ev => {
+        ev.preventDefault();
+        const f = ev.target.elements;
+        try { await api('/posts/update', { method: 'POST', body: { id, fields: { title: f.title.value, body: f.body?.value } } }); dlg.close(); toast('Mentve. A Discord üzenet is frissült.'); reload(); }
+        catch (err) { toast(err.message, 'err'); }
+      };
+    }
+    if (act === 'approve' || act === 'reject') {
+      const ok = act === 'approve';
+      openDialog(ok ? 'Elfogadás' : 'Elutasítás', `<form class="form" id="decForm"><p style="margin:0"><b>${esc(p.title)}</b><br><span class="muted">${esc(p.username)}</span></p>
+        <div class="field"><label for="decNote">Indoklás ${ok ? '(nem kötelező)' : ''}</label><textarea id="decNote" ${ok ? '' : 'required'} placeholder="${ok ? 'pl. Jó pihenést!' : 'Miért nem fogadod el?'}"></textarea></div>
+        <div class="form-actions"><button class="btn ${ok ? 'green' : 'red'}">${ok ? 'Elfogadom' : 'Elutasítom'}</button></div></form>`);
+      document.getElementById('decForm').onsubmit = async ev => {
+        ev.preventDefault();
+        try {
+          await api('/posts/status', { method: 'POST', body: { id, status: ok ? 'approved' : 'rejected', note: document.getElementById('decNote').value } });
+          dlg.close(); toast(ok ? 'Elfogadva. A beküldő a Discordon is látja.' : 'Elutasítva. A beküldő a Discordon is látja.');
+          STATS.pending_requests = Math.max(0, (STATS.pending_requests || 1) - 1); renderNav(location.hash.slice(1));
+          reload();
+        } catch (err) { toast(err.message, 'err'); }
+      };
+    }
   };
-  saveFeedItem(LS.szolgalati, item);
-  await sendWebhook(WH.szolgalati, buildEmbed('📓 Szolgálati napló', 0x22c55e, [
-  ['Dolgozó',     user?.username],
-  ['Kezdete',     kezdete.replace('T',' ')],
-  ['Vége',        vege.replace('T',' ')],
-  ['Tevékenység', tev],
-  ['Megjegyzés',  megj || '—']
-  ]));
-  document.getElementById('svKezdete').value = '';
-  document.getElementById('svVege').value = '';
-  document.getElementById('svTevekenyseg').value = '';
-  document.getElementById('svMegjegyzes').value = '';
-  showMsg('svMsg','ok','✅ Bejegyzés rögzítve!');
-  renderNaplo('svList', LS.szolgalati);
 }
 
-async function postTankolas() {
-  const datum   = val('tankDatum');
-  const rsz     = val('tankRendszam');
-  const liter   = val('tankLiter');
-  const osszeg  = val('tankOsszeg');
-  const allomas = val('tankAllomas');
-  const megj    = val('tankMegjegyzes');
-  const kepFile = document.getElementById('tankKep')?.files?.[0];
-
-  if(!datum || !rsz || !liter || !osszeg) {
-    showMsg('tankMsg','err','❌ Kötelező mezők hiányoznak!'); return;
-  }
-  showMsg('tankMsg','loading','<span class="spinner"></span> Rögzítés...');
-
-  if(kepFile) {
-    const form = new FormData();
-    form.append('file', kepFile);
-    form.append('webhook', WH.tankolas);
-    form.append('title', `⛽ Tankolás – ${rsz}`);
-    form.append('description',
-      `👷 **${user?.username}** | 📅 ${datum} | 🚗 ${rsz} | ${liter}L | ${osszeg}Ft | ⛽ ${allomas||'—'} | ${megj||'—'}`
-    );
-    try {
-      await fetch(WORKER + '/upload/image', {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + token },
-        body: form
-      });
-    } catch(e) { console.warn('Kép feltöltés hiba:', e); }
-  } else {
-    await sendWebhook(WH.tankolas, buildEmbed('⛽ Tankolás bejegyzés', 0xf59e0b, [
-      ['Dolgozó',      user?.username || '—'],
-      ['Dátum',        datum],
-      ['Rendszám',     rsz],
-      ['Liter',        liter + ' L'],
-      ['Összeg',       osszeg + ' Ft'],
-      ['Töltőállomás', allomas || '—'],
-      ['Megjegyzés',   megj || '—']
-    ]));
-  }
-
-  const item = {
-    datum,
-    rendszam:       rsz,
-    liter:          liter + ' L',
-    'összeg':       osszeg + ' Ft',
-    'töltőállomás': allomas || '—',
-    'megjegyzés':   megj || '—',
-    rogzitveKor: now(),
-    userId: user?.id
-  };
-  saveFeedItem(LS.tankolas, item);
-
-  ['tankDatum','tankRendszam','tankLiter','tankOsszeg','tankAllomas','tankMegjegyzes']
-    .forEach(id => document.getElementById(id).value = '');
-  document.getElementById('tankKep').value = '';
-  document.getElementById('tankPreview').style.display = 'none';
-  showMsg('tankMsg','ok','✅ Tankolás rögzítve!');
-  renderNaplo('tankList', LS.tankolas);
-}
-async function postTarolo() {
-  const datum  = val('taroDatum');
-  const azon   = val('taroAzon');
-  const muv    = val('taroMuvelet');
-  const leiras = val('taroLeiras');
-  const kepFile = document.getElementById('taroKep')?.files?.[0];
-
-  if(!datum || !leiras) {
-    showMsg('taroMsg','err','❌ Dátum és leírás kötelező!'); return;
-  }
-  showMsg('taroMsg','loading','<span class="spinner"></span> Rögzítés...');
-
-  if(kepFile) {
-    const form = new FormData();
-    form.append('file', kepFile);
-    form.append('webhook', WH.tarolo);
-    form.append('title', `🏪 Tároló – ${muv}`);
-    form.append('description',
-      `👷 **${user?.username}** | 📅 ${datum} | 🏷️ ${azon||'—'} | ${leiras}`
-    );
-    try {
-      await fetch(WORKER + '/upload/image', {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + token },
-        body: form
-      });
-    } catch(e) { console.warn('Kép feltöltés hiba:', e); }
-  } else {
-    await sendWebhook(WH.tarolo, buildEmbed('🏪 Tároló napló', 0x06b6d4, [
-      ['Dolgozó', user?.username],
-      ['Dátum',   datum],
-      ['Tároló',  azon || '—'],
-      ['Művelet', muv],
-      ['Leírás',  leiras]
-    ]));
-  }
-
-  const item = {
-    datum,
-    'azonosító': azon || '—',
-    'művelet':   muv,
-    'leírás':    leiras,
-    rogzitveKor: now(), userId: user?.id
-  };
-  saveFeedItem(LS.tarolo, item);
-
-  ['taroDatum','taroAzon','taroLeiras'].forEach(id => document.getElementById(id).value = '');
-  document.getElementById('taroKep').value = '';
-  document.getElementById('taroPreview').style.display = 'none';
-  showMsg('taroMsg','ok','✅ Tároló bejegyzés rögzítve!');
-  renderNaplo('taroList', LS.tarolo);
-}
-  // ── POST SZABADSÁG ────────────────────────────────────────────────────────
-async function postSzabadsag() {
-  const kezd  = val('szabKezd');
-  const veg   = val('szabVeg');
-  const tipus = val('szabTipus');
-  const indok = val('szabIndok');
-  if(!kezd || !veg) { showMsg('szabMsg','err','❌ Dátumok kötelezők!'); return; }
-  if(new Date(veg) < new Date(kezd)) { showMsg('szabMsg','err','❌ Záró dátum nem lehet korábbi!'); return; }
-  showMsg('szabMsg','loading','<span class="spinner"></span> Kérelem küldése...');
-  await sendWebhook(WH.szabadsag, buildEmbed('🏖️ Szabadság kérelem', 0x10b981, [
-    ['Dolgozó', user?.username],
-    ['Típus',   tipus],
-    ['Kezdés',  kezd],
-    ['Vége',    veg],
-    ['Indoklás',indok || '—']
-  ]));
-  ['szabKezd','szabVeg','szabIndok'].forEach(id => document.getElementById(id).value = '');
-  showMsg('szabMsg','ok','✅ Szabadság kérelem beküldve! A felettesed hamarosan válaszol.');
+function openDialog(title, html) {
+  document.getElementById('dlgTitle').textContent = title;
+  document.getElementById('dlgBody').innerHTML = html;
+  dlg.showModal();
+  dlg.querySelector('input,textarea,select')?.focus();
 }
 
-// ── POST FELMONDÁS ────────────────────────────────────────────────────────
-async function postFelmondas() {
-  const datum = val('felmDatum');
-  const indok = val('felmIndok');
-  if(!datum || !indok) { showMsg('felmMsg','err','❌ Minden mező kötelező!'); return; }
-  if(!confirm('⚠️ Biztosan be szeretnéd küldeni a felmondásodat? Ez visszavonhatatlan!')) return;
-  showMsg('felmMsg','loading','<span class="spinner"></span> Küldés...');
-  await sendWebhook(WH.felmondas, {
-    embeds: [{
-      title: '📤 FELMONDÁSI NYILATKOZAT',
-      color: 0xdc2626,
-      fields: [
-        { name: 'Dolgozó',         value: user?.username || '—' },
-        { name: 'Utolsó munkanap', value: datum },
-        { name: 'Indoklás',        value: indok }
-      ],
-      footer: { text: 'Küldve: ' + now() },
-      timestamp: new Date().toISOString()
-    }]
+// ── Oldalak ─────────────────────────────────────────────────────────
+async function pageKind(main, kind) {
+  const d = META.kinds[kind];
+  const canPost = d.post === 'worker' || USER.isStaff;
+  const isFeed = d.group === 'feed';
+  const scope = d.view === 'own' ? (USER.isStaff ? 'Mindenki bejegyzése' : 'Saját bejegyzéseim') : 'Összes';
+  main.innerHTML = `
+    <div class="page-head"><h2><span aria-hidden="true">${d.icon}</span>${esc(d.label)}</h2>
+      ${isFeed && canPost ? `<button class="btn" id="newPost">Új ${esc(d.label.toLowerCase())}</button>` : ''}</div>
+    <p class="intro">${INTRO[kind] || ''}</p>
+    ${!isFeed && canPost ? `<section class="panel"><h3>Új ${esc(d.label.toLowerCase())}</h3>${formHtml(kind)}</section>` : ''}
+    <section style="margin-top:26px">
+      <div class="toolbar"><h3 style="margin:0;flex:1">${scope}</h3>
+        ${USER.isStaff && d.view === 'own' ? '<label><input type="checkbox" id="onlyMine"> csak a sajátjaim</label>' : ''}
+        ${d.status ? `<select id="stFilter" style="width:auto"><option value="">Minden állapot</option><option value="pending">Függőben</option><option value="approved">Elfogadva</option><option value="rejected">Elutasítva</option></select>` : ''}
+      </div>
+      <div class="items" id="list"><div class="skeleton"></div></div>
+    </section>`;
+  const list = document.getElementById('list');
+  let posts = [];
+  async function load() {
+    const q = new URLSearchParams({ kind });
+    if (document.getElementById('onlyMine')?.checked) q.set('mine', '1');
+    const st = document.getElementById('stFilter')?.value; if (st) q.set('status', st);
+    try { posts = await api('/posts?' + q); } catch (err) { list.innerHTML = `<div class="empty"><strong>Nem sikerült betölteni.</strong>${esc(err.message)}</div>`; return; }
+    list.innerHTML = posts.length ? posts.map((p, i) => postHtml(p, { open: isFeed && i < 2 })).join('')
+      : `<div class="empty"><strong>Még nincs bejegyzés.</strong>${canPost ? (isFeed ? 'Az első bejegyzést a jobb felső gombbal teheted közzé.' : 'Töltsd ki a fenti űrlapot.') : ''}</div>`;
+  }
+  bindPostActions(list, { find: fn => posts.find(fn) }, load);
+  const form = main.querySelector('form[data-kind]');
+  if (form) bindForm(form, load);
+  document.getElementById('newPost')?.addEventListener('click', () => {
+    openDialog('Új ' + d.label.toLowerCase(), formHtml(kind));
+    bindForm(dlg.querySelector('form'), () => { dlg.close(); load(); });
   });
-  document.getElementById('felmDatum').value = '';
-  document.getElementById('felmIndok').value = '';
-  showMsg('felmMsg','ok','✅ Felmondás beküldve. Hamarosan felvesszük veled a kapcsolatot.');
+  document.getElementById('onlyMine')?.addEventListener('change', load);
+  document.getElementById('stFilter')?.addEventListener('change', load);
+  load();
 }
 
-// ── POST PÁLYÁZAT ─────────────────────────────────────────────────────────
-async function postPalyazat() {
-  const cim    = val('palyCim');
-  const leiras = val('palyLeiras');
-  const kat    = val('palyKategoria');
-  if(!cim || !leiras) { showMsg('palyMsg','err','❌ Cím és leírás kötelező!'); return; }
-  showMsg('palyMsg','loading','<span class="spinner"></span> Beküldés...');
-  const item = { cim, leiras, kategoria: kat, allapot: '⏳ Folyamatban', datum: now(), szerzo: user?.username, userId: user?.id };
-  saveFeedItem(LS.palyazatok, item);
-  await sendWebhook(WH.palyazatok, buildEmbed('💡 Új pályázat/ötlet: '+cim, 0x8b5cf6, [
-    ['Kategória', kat],
-    ['Leírás',    leiras],
-    ['Beküldő',   user?.username]
-  ]));
-  document.getElementById('palyCim').value = '';
-  document.getElementById('palyLeiras').value = '';
-  showMsg('palyMsg','ok','✅ Pályázat beküldve!');
-  renderPalyazatok();
+async function pageOverview(main) {
+  const name = USER.username;
+  const hour = Number(new Date().toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', hour: 'numeric' }));
+  const hello = hour < 10 ? 'Jó reggelt' : hour < 18 ? 'Jó napot' : 'Jó estét';
+  main.innerHTML = `
+    <h2>${hello}, ${esc(name)}!</h2>
+    <p class="intro">Itt látod, mi történt azóta, hogy utoljára itt jártál.</p>
+    <div class="stats" id="stats"></div>
+    <div class="quick">
+      <a class="btn" href="#szolgalati">Szolgálat rögzítése</a>
+      <a class="btn ghost" href="#tankolas">Tankolás</a>
+      <a class="btn ghost" href="#jelentes">Jelentés</a>
+      <a class="btn ghost" href="#szabadsag">Szabadság kérése</a>
+    </div>
+    <div class="two">
+      <section class="panel"><h3>Friss a hírfolyamban</h3><div class="mini" id="feed"><div class="skeleton"></div></div></section>
+      <section class="panel"><h3>Legutóbbi bejegyzéseim</h3><div class="mini" id="mine"><div class="skeleton"></div></div></section>
+    </div>
+    <section class="panel"><h3>Közelgő események</h3><div class="mini" id="evs"><div class="skeleton"></div></div></section>`;
+  const s = STATS;
+  const tiles = [
+    ['#esemenyek', s.upcoming_events, 'közelgő esemény', USER.isStaff ? '#esemenyek' : 'index.html#esemenyek'],
+    ['', s.my_posts, 'bejegyzésem', '#szolgalati'],
+    ['', s.my_pending, 'elbírálásra váró kérelmem', '#szabadsag'],
+    ['', s.my_projects, 'projektem', '#projektek'],
+  ];
+  if (USER.isStaff) tiles.unshift(['alert', s.pending_requests, 'jóváhagyásra vár', '#jovahagyas'], ['', s.open_tickets, 'nyitott ticket', 'chat.html']);
+  document.getElementById('stats').innerHTML = tiles.map(([cls, n, label, href]) =>
+    `<a class="stat ${cls === 'alert' && n ? 'alert' : ''}" href="${href}"><b>${n ?? 0}</b><span>${label}</span></a>`).join('');
+
+  const mini = (el, rows, emptyTxt) => { el.innerHTML = rows.length ? rows.join('') : `<p class="muted" style="margin:0">${emptyTxt}</p>`; };
+  api('/posts?limit=40').then(all => {
+    const feed = all.filter(p => META.kinds[p.kind].group === 'feed').slice(0, 5);
+    mini(document.getElementById('feed'), feed.map(p => `<a href="#${p.kind}"><span>${META.kinds[p.kind].icon}</span><span><span class="t">${esc(p.title)}</span><br><span class="small muted">${esc(p.username)}, ${fmt.ago(p.created_at)}</span></span></a>`), 'Még nincs bejelentés vagy hír.');
+  }).catch(() => {});
+  api('/posts?mine=1&limit=6').then(mine => {
+    mini(document.getElementById('mine'), mine.map(p => `<a href="#${p.kind}"><span>${META.kinds[p.kind].icon}</span><span><span class="t">${esc(p.title)}</span><br><span class="small muted">${META.kinds[p.kind].label}, ${fmt.ago(p.created_at)}</span></span>${p.status ? `<span class="badge ${p.status}" style="margin-left:auto">${STATUS[p.status]}</span>` : ''}</a>`), 'Még nem rögzítettél semmit. Kezdd a szolgálati naplóval!');
+  }).catch(() => {});
+  api('/events?from=' + Date.now()).then(evs => {
+    mini(document.getElementById('evs'), evs.slice(0, 5).map(e => `<a href="foglalas.html?event=${e.id}"><span class="pict ${e.type}" aria-hidden="true">${{ foglalas: '✎', toborzas: '+', lezaras: 'i' }[e.type]}</span><span><span class="t">${esc(e.title)}</span><br><span class="small muted">${fmt.range(e.start_time, e.end_time)}</span></span>${e.my_booking ? '<span class="badge approved" style="margin-left:auto">Jelentkeztél</span>' : ''}</a>`), 'Nincs meghirdetett esemény.');
+  }).catch(() => {});
 }
 
-function renderPalyazatok() {
-  const container = document.getElementById('palyazatokList');
-  const items = JSON.parse(localStorage.getItem(LS.palyazatok) || '[]');
-  if(!items.length) { container.innerHTML = '<div style="color:#4a6580;font-size:13px">Még nincs pályázat.</div>'; return; }
-  container.innerHTML = [...items].reverse().map((item, i) => {
-    const ridx = items.length - 1 - i;
-    const badge = item.allapot.includes('Elfogad') ? 'badge-ok' : item.allapot.includes('Elutasít') ? 'badge-err' : 'badge-warn';
-    const canEdit = user?.isAdmin || user?.isSupervisor || item.userId === user?.id;
-    return `
-      <div class="acc-header" onclick="toggleAcc('paly-${i}')">
-        <div>
-          <div style="font-size:14px;font-weight:700;color:#dce8f5">${item.cim} <span class="badge ${badge}">${item.allapot}</span></div>
-          <div style="font-size:12px;color:#4a6580">${item.datum} • ${item.szerzo} • ${item.kategoria}</div>
-        </div>
-        <span style="color:#4a6580">▼</span>
-      </div>
-      <div class="acc-body" id="paly-${i}">
-        <div style="font-size:13px;color:#8fa4bc;white-space:pre-wrap">${item.leiras}</div>
-        ${item.eredmenyIndok ? `<div style="margin-top:8px;padding:10px;background:#1a2c42;border-radius:8px;font-size:12px"><b>Indoklás:</b> ${item.eredmenyIndok}</div>` : ''}
-        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-          ${canEdit && !item.allapot.includes('Elfogad') && !item.allapot.includes('Elutasít') ? `<button class="btn-sm btn-edit" onclick="editPalyazat(${ridx})">✏️ Szerk.</button>` : ''}
-          ${(user?.isAdmin || user?.isSupervisor) ? `
-            <button class="btn-sm btn-green" onclick="eredmenyPalyazat(${ridx},'elfogad')">✅ Elfogad</button>
-            <button class="btn-sm btn-del"   onclick="eredmenyPalyazat(${ridx},'elutasit')">❌ Elutasít</button>` : ''}
-          ${user?.isAdmin ? `<button class="btn-sm btn-del" onclick="deletePaly(${ridx})">🗑️ Töröl</button>` : ''}
-        </div>
-      </div>`;
-  }).join('');
-}
-
-function editPalyazat(idx) {
-  const items = JSON.parse(localStorage.getItem(LS.palyazatok) || '[]');
-  const item = items[idx]; if(!item) return;
-  const newCim = prompt('Cím:', item.cim); if(newCim === null) return;
-  const newLeiras = prompt('Leírás:', item.leiras); if(newLeiras === null) return;
-  items[idx].cim = newCim; items[idx].leiras = newLeiras;
-  localStorage.setItem(LS.palyazatok, JSON.stringify(items));
-  renderPalyazatok();
-}
-
-async function eredmenyPalyazat(idx, tipus) {
-  const items = JSON.parse(localStorage.getItem(LS.palyazatok) || '[]');
-  const item = items[idx]; if(!item) return;
-  const indok = prompt(`Indoklás (${tipus === 'elfogad' ? 'elfogadás' : 'elutasítás'}):`) ?? '';
-  items[idx].allapot = tipus === 'elfogad' ? '✅ Elfogadva' : '❌ Elutasítva';
-  items[idx].eredmenyIndok = indok;
-  localStorage.setItem(LS.palyazatok, JSON.stringify(items));
-  await sendWebhook(WH.eredmenyek, buildEmbed(
-    `${tipus === 'elfogad' ? '✅' : '❌'} Pályázat eredménye: ${item.cim}`,
-    tipus === 'elfogad' ? 0x22c55e : 0xdc2626,
-    [['Beküldő', item.szerzo], ['Döntés', items[idx].allapot], ['Indoklás', indok || '—'], ['Döntéshozó', user?.username]]
-  ));
-  renderPalyazatok();
-}
-
-function deletePaly(idx) {
-  if(!confirm('Biztosan törlöd?')) return;
-  const items = JSON.parse(localStorage.getItem(LS.palyazatok) || '[]');
-  items.splice(idx, 1);
-  localStorage.setItem(LS.palyazatok, JSON.stringify(items));
-  renderPalyazatok();
-}
-
-async function postJelentes() {
-  const cim    = val('jelCim');
-  const leiras = val('jelLeiras');
-  const kepFile = document.getElementById('jelKep')?.files?.[0];
-
-  if(!cim || !leiras) {
-    showMsg('jelMsg','err','❌ Cím és leírás kötelező!'); return;
+async function pageApprovals(main) {
+  main.innerHTML = `<h2>✅ Jóváhagyások</h2><p class="intro">Minden elbírálásra váró kérelem és ötlet egy helyen. A döntésed a Discord üzenetet is frissíti.</p><div class="items" id="list"><div class="skeleton"></div></div>`;
+  const list = document.getElementById('list');
+  let posts = [];
+  async function load() {
+    try { posts = await api('/posts?status=pending&limit=100'); } catch (err) { list.innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+    STATS.pending_requests = posts.length; renderNav('jovahagyas');
+    list.innerHTML = posts.length ? posts.map(p => postHtml(p, { showKind: true, open: true })).join('') : '<div class="empty"><strong>Minden el van bírálva.</strong>Ha új kérelem érkezik, itt jelenik meg.</div>';
   }
-  showMsg('jelMsg','loading','<span class="spinner"></span> Küldés...');
-
-  if(kepFile) {
-    const form = new FormData();
-    form.append('file', kepFile);
-    form.append('webhook', WH.jelentes);
-    form.append('title', `📊 Jelentés – ${cim}`);
-    form.append('description', `👷 **${user?.username}**\n${leiras}`);
-    try {
-      await fetch(WORKER + '/upload/image', {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + token },
-        body: form
-      });
-    } catch(e) { console.warn('Kép feltöltés hiba:', e); }
-  }
-
-  if(!kepFile) {
-    await sendWebhook(WH.jelentes, buildEmbed('📊 Új jelentés: '+cim, 0x6366f1, [
-      ['Dolgozó', user?.username],
-      ['Leírás',  leiras]
-    ]));
-  }
-
-  document.getElementById('jelCim').value = '';
-  document.getElementById('jelLeiras').value = '';
-  document.getElementById('jelKep').value = '';
-  document.getElementById('jelPreview').style.display = 'none';
-  showMsg('jelMsg','ok','✅ Jelentés beküldve!');
+  bindPostActions(list, { find: fn => posts.find(fn) }, load);
+  load();
 }
 
-// ── PROJEKTEK ─────────────────────────────────────────────────────────────
-async function createProjekt() {
-  const nev      = val('projNev');
-  const leiras   = val('projLeiras');
-  const hatarido = val('projHatarido');
-  if(!nev || !leiras) { showMsg('projCreateMsg','err','❌ Név és leírás kötelező!'); return; }
-  showMsg('projCreateMsg','loading','<span class="spinner"></span> Létrehozás...');
-  try {
-    const res = await fetch(WORKER + '/projektek', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-      body: JSON.stringify({ name: nev, description: leiras, deadline: hatarido })
-    });
-    if(!res.ok) throw new Error();
-
-    const kepFile = document.getElementById('projKep')?.files?.[0];
-    if(kepFile) {
-      const form = new FormData();
-      form.append('file', kepFile);
-      form.append('webhook', WH.projektek);
-      form.append('title', `📁 Új projekt: ${nev}`);
-      form.append('description', `👷 **${user?.username}** | ${leiras} | Határidő: ${hatarido||'—'}`);
+async function pageEvents(main) {
+  const types = Object.entries(META.eventTypes).filter(([k]) => USER.isAdmin || k === 'foglalas');
+  main.innerHTML = `
+    <div class="page-head"><h2>📅 Események</h2><button class="btn" id="newEv">Új esemény</button></div>
+    <p class="intro">Útlezárás, toborzás vagy oktatás meghirdetése. Az esemény azonnal kikerül a Discordra, és a létszám ott is frissül.${USER.isAdmin ? '' : ' Supervisorként oktatást hirdethetsz.'}</p>
+    <div class="items" id="list"><div class="skeleton"></div></div>`;
+  const list = document.getElementById('list');
+  let evs = [];
+  const toLocal = ms => { const d = new Date(ms); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+  const evForm = (ev = {}) => `<form class="form" id="evForm">
+    ${ev.id ? '' : `<div class="field"><label for="evType">Típus</label><select id="evType">${types.map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}</select></div>`}
+    <div class="field"><label for="evTitle">Cím <span class="req">*</span></label><input id="evTitle" required maxlength="150" value="${esc(ev.title || '')}" placeholder="pl. Árpád utca – Petőfi utca kereszteződés"></div>
+    <div class="field"><label for="evDesc">Leírás</label><textarea id="evDesc" maxlength="3000" placeholder="Kerülőút, gyülekező helye, tudnivalók…">${esc(ev.description || '')}</textarea></div>
+    <div class="row">
+      <div class="field"><label for="evStart">Kezdés <span class="req">*</span></label><input id="evStart" type="datetime-local" required value="${ev.start_time ? toLocal(ev.start_time) : localNow()}"></div>
+      <div class="field"><label for="evEnd">Vége <span class="req">*</span></label><input id="evEnd" type="datetime-local" required value="${ev.end_time ? toLocal(ev.end_time) : toLocal(Date.now() + 2 * 3600e3)}"></div>
+      <div class="field" id="slotsField"><label for="evSlots">Max. létszám (0 = korlátlan)</label><input id="evSlots" type="number" min="0" value="${ev.max_slots ?? 0}"></div>
+    </div>
+    <div class="form-actions"><button class="btn">${ev.id ? 'Mentés' : 'Meghirdetés'}</button></div></form>`;
+  function bindEvForm(ev) {
+    const f = document.getElementById('evForm');
+    const typeSel = document.getElementById('evType');
+    const syncSlots = () => { document.getElementById('slotsField').hidden = (typeSel?.value || ev?.type) === 'lezaras'; };
+    typeSel?.addEventListener('change', syncSlots); syncSlots();
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const body = { title: evTitle.value, description: evDesc.value, start_time: new Date(evStart.value).getTime(), end_time: new Date(evEnd.value).getTime(), max_slots: Number(evSlots.value) || 0 };
       try {
-        await fetch(WORKER + '/upload/image', {
-          method: 'POST',
-          headers: { Authorization: 'Bearer ' + token },
-          body: form
-        });
-      } catch(e) { console.warn('Kép hiba:', e); }
-    } else {
-      await sendWebhook(WH.svJelentes, buildEmbed('📁 Új projekt létrehozva: '+nev, 0xef7a14, [
-        ['Létrehozta', user?.username],
-        ['Leírás',     leiras],
-        ['Határidő',   hatarido || '—']
-      ]));
-    }
-
-    document.getElementById('projNev').value = '';
-    document.getElementById('projLeiras').value = '';
-    document.getElementById('projHatarido').value = '';
-    document.getElementById('projKep').value = '';
-    document.getElementById('projKepPreview').style.display = 'none';
-    showMsg('projCreateMsg','ok','✅ Projekt létrehozva!');
-    loadProjektek();
-  } catch(e) { showMsg('projCreateMsg','err','❌ Hiba a létrehozás során.'); }
-}
-async function toggleTagok(projectId) {
-  const box = document.getElementById('tagok-' + projectId);
-  if(box.style.display === 'block') { box.style.display = 'none'; return; }
-  box.style.display = 'block';
-  box.innerHTML = '<div style="font-size:12px;color:#4a6580">Betöltés...</div>';
-  try {
-    const res = await fetch(WORKER + '/projektek/tagok?id=' + projectId, {
-      headers: { Authorization: 'Bearer ' + token }
-    });
-    const data = await res.json();
-    renderTagok(projectId, data);
-  } catch(e) {
-    box.innerHTML = '<div style="font-size:12px;color:#f87171">Hiba a tagok betöltésekor.</div>';
+        if (ev?.id) await api('/event/update', { method: 'POST', body: { ...body, event_id: ev.id } });
+        else await api('/event/create', { method: 'POST', body: { ...body, type: typeSel.value } });
+        dlg.close(); toast(ev?.id ? 'Mentve. A Discord üzenet is frissült.' : 'Meghirdetve, és kikerült a Discordra.'); load();
+      } catch (err) { toast(err.message, 'err'); }
+    };
   }
-}
-
-function renderTagok(projectId, tagok) {
-  const box = document.getElementById('tagok-' + projectId);
-  box.innerHTML = `
-    <div style="font-size:13px;font-weight:700;color:#dce8f5;margin-bottom:8px">👥 Projekt tagok</div>
-    ${tagok.length ? tagok.map(t => `
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid #1a2c42">
-        <span style="font-size:13px;color:#dce8f5">👷 ${t.username}</span>
-        <button class="btn-sm btn-del" onclick="kickTag('${projectId}','${t.user_id}','${t.username}',this)">❌ Eltávolít</button>
-      </div>
-    `).join('') : '<div style="font-size:12px;color:#4a6580">Még nincs tag.</div>'}
-    <div style="margin-top:12px">
-      <div style="font-size:12px;color:#8fa4bc;margin-bottom:6px">➕ Tag hozzáadása (felhasználónév):</div>
-      <div style="display:flex;gap:8px">
-        <input type="text" id="addTagInput-${projectId}" placeholder="pl. kovacs_janos" style="flex:1;padding:7px 10px;border-radius:7px;border:1px solid #2b4668;background:#0f1826;color:#dce8f5;font-size:13px">
-        <button class="btn-sm btn-green" onclick="addTag('${projectId}')">➕ Hozzáad</button>
-      </div>
-      <div class="msg" id="tagMsg-${projectId}" style="margin-top:8px"></div>
-    </div>`;
-}
-
-async function addTag(projectId) {
-  const input    = document.getElementById('addTagInput-' + projectId);
-  const username = input?.value?.trim();
-  if(!username) return;
-  showMsg('tagMsg-' + projectId, 'loading', '<span class="spinner"></span> Hozzáadás...');
-  try {
-    const res = await fetch(WORKER + '/projektek/tag/add', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-      body: JSON.stringify({ project_id: projectId, username })
-    });
-    const data = await res.json();
-    if(!res.ok) { showMsg('tagMsg-' + projectId, 'err', '❌ ' + (data.error || 'Hiba')); return; }
-    showMsg('tagMsg-' + projectId, 'ok', '✅ Tag hozzáadva!');
-    input.value = '';
-    // frissítjük a listát
-    const res2 = await fetch(WORKER + '/projektek/tagok?id=' + projectId, {
-      headers: { Authorization: 'Bearer ' + token }
-    });
-    renderTagok(projectId, await res2.json());
-  } catch(e) { showMsg('tagMsg-' + projectId, 'err', '❌ Hálózati hiba'); }
-}
-
-async function kickTag(projectId, userId, username, btn) {
-  if(!confirm(`Biztosan eltávolítod: ${username}?`)) return;
-  btn.disabled = true;
-  try {
-    const res = await fetch(WORKER + '/projektek/tag/kick', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-      body: JSON.stringify({ project_id: projectId, user_id: userId })
-    });
-    if(res.ok) {
-      const res2 = await fetch(WORKER + '/projektek/tagok?id=' + projectId, {
-        headers: { Authorization: 'Bearer ' + token }
-      });
-      renderTagok(projectId, await res2.json());
-    }
-  } catch(e) { btn.disabled = false; }
-}
-
-async function deleteProjekt(projectId) {
-  if(!confirm('Biztosan törlöd a projektet?')) return;
-  try {
-    const res = await fetch(WORKER + '/projektek/delete', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-      body: JSON.stringify({ project_id: projectId })
-    });
-    if(res.ok) {
-      document.getElementById('proj-' + projectId)?.remove();
-    }
-  } catch(e) {}
-}
-
-
-  
-async function loadProjektek() {
-  const container = document.getElementById('projektekList');
-  container.innerHTML = '<div style="color:#4a6580;font-size:13px"><span class="spinner"></span> Betöltés...</div>';
-  try {
-    const res = await fetch(WORKER + '/projektek', { headers: { Authorization: 'Bearer ' + token } });
-    if(!res.ok) throw new Error();
-    const data = await res.json();
-    if(!data.length) {
-      container.innerHTML = '<div style="color:#4a6580;font-size:13px">Nincsenek elérhető projektek.</div>';
-      return;
-    }
-    container.innerHTML = data.map(p => {
-      const isOwner = user?.isAdmin || p.created_by === user?.id;
-      let joinBtn = '';
-      if(p.joined) {
-        joinBtn = '<span class="badge badge-ok">✅ Tag vagy</span>';
-      } else if(p.pending) {
-        joinBtn = '<span class="badge badge-warn">⏳ Kérelem elküldve</span>';
-      } else {
-        joinBtn = `<button class="btn-sm btn-edit" onclick="feljelentkezik('${p.id}','${p.name.replace(/'/g,"\\'")}',this)">➕ Feljelentkezés</button>`;
-      }
-      return `
-        <div class="proj-card" id="proj-${p.id}">
-          ${p.image_url ? `<img src="${p.image_url}" style="width:100%;max-height:180px;object-fit:cover;border-radius:8px;margin-bottom:10px">` : ''}
-          <div class="proj-title">${p.name}</div>
-          <div class="proj-meta">Létrehozta: ${p.creator_name||'—'} • Határidő: ${p.deadline||'—'}</div>
-          <div class="proj-desc">${p.description||''}</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-            ${joinBtn}
-            ${isOwner ? `<button class="btn-sm btn-green" onclick="toggleTagok('${p.id}')">👥 Tagok kezelése</button>` : ''}
-            ${isOwner ? `<button class="btn-sm" style="background:#1a2c42;color:#8fa4bc" onclick="togglePending('${p.id}')">📋 Kérelmek</button>` : ''}
-            ${user?.isAdmin ? `<button class="btn-sm btn-del" onclick="deleteProjekt('${p.id}')">🗑️ Töröl</button>` : ''}
-          </div>
-          <div id="tagok-${p.id}" style="display:none;margin-top:14px"></div>
-          <div id="pending-${p.id}" style="display:none;margin-top:14px"></div>
-        </div>`;
-    }).join('');
-  } catch(e) {
-    container.innerHTML = '<div style="color:#4a6580;font-size:13px">Projektek nem elérhetők.</div>';
+  async function load() {
+    try { evs = await api('/events?from=' + (Date.now() - 3 * 864e5)); } catch (err) { list.innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+    const label = Object.fromEntries(Object.entries(META.eventTypes).map(([k, v]) => [k, v.label]));
+    list.innerHTML = evs.length ? evs.map(e => {
+      const mine = USER.isAdmin || e.created_by === USER.id;
+      const past = e.end_time < Date.now();
+      return `<details class="item" data-id="${e.id}"><summary><span class="pict ${e.type}" aria-hidden="true">${{ foglalas: '✎', toborzas: '+', lezaras: 'i' }[e.type]}</span>
+        <span class="grow"><span class="title">${esc(e.title)}</span><span class="meta"> — ${label[e.type]}, ${fmt.range(e.start_time, e.end_time)}</span></span>
+        ${past ? '<span class="badge">Lezajlott</span>' : e.type !== 'lezaras' ? `<span class="badge blue">${e.booked}${e.max_slots ? '/' + e.max_slots : ''} fő</span>` : ''}</summary>
+        <div class="body">${e.description ? `<div class="text">${esc(e.description)}</div>` : ''}
+          <div class="actions"><a href="foglalas.html?event=${e.id}">Esemény oldala${e.type !== 'lezaras' ? ' és jelentkezők' : ''}</a>
+          ${mine ? '<button class="linkbtn" data-act="edit">Szerkesztés</button><button class="linkbtn danger" data-act="delete">Törlés</button>' : ''}
+          <span class="small muted">Meghirdette: ${esc(e.creator_name || '–')}</span></div></div></details>`;
+    }).join('') : '<div class="empty"><strong>Nincs meghirdetett esemény.</strong>Hirdess meg egyet az Új esemény gombbal.</div>';
   }
-}
-
-async function feljelentkezik(projectId, projectName, btn) {
-  btn.disabled = true; btn.textContent = '...';
-  try {
-    const res = await fetch(WORKER + '/projektek/join', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-      body: JSON.stringify({ project_id: projectId })
-    });
-    const data = await res.json();
-    if(res.ok) {
-      btn.outerHTML = '<span class="badge badge-warn">⏳ Kérelem elküldve</span>';
-      await sendWebhook(
-        'https://discord.com/api/webhooks/1506969412643717210/-ILvEaKX6heAf_EH8MuROOGv5UAOT4IK8uicIMejp3zgXFjRijDFq6fkCXKhxBuyStM9',
-        buildEmbed('📋 Projekt csatlakozási kérelem', 0xf59e0b, [
-          ['Dolgozó',  user?.username],
-          ['Projekt',  projectName],
-          ['Státusz',  '⏳ Várólistán']
-        ])
-      );
-    } else {
-      btn.disabled = false; btn.textContent = '➕ Feljelentkezés';
-      alert('❌ ' + (data.error || 'Hiba'));
+  document.getElementById('newEv').onclick = () => { openDialog('Új esemény', evForm()); bindEvForm(); };
+  list.onclick = async e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const ev = evs.find(x => x.id === b.closest('.item').dataset.id);
+    if (b.dataset.act === 'edit') { openDialog('Esemény szerkesztése', evForm(ev)); bindEvForm(ev); }
+    if (b.dataset.act === 'delete') {
+      if (!confirm(`Törlöd: ${ev.title}? A jelentkezések és a Discord üzenet is törlődnek.`)) return;
+      try { await api('/event/delete', { method: 'POST', body: { event_id: ev.id } }); toast('Esemény törölve.'); load(); } catch (err) { toast(err.message, 'err'); }
     }
-  } catch(e) { btn.disabled = false; btn.textContent = '➕ Feljelentkezés'; }
+  };
+  load();
 }
 
-async function loadFeladatok() {
-  const container = document.getElementById('feladatokList');
-  container.innerHTML = '<div style="color:#4a6580;font-size:13px"><span class="spinner"></span> Betöltés...</div>';
-  try {
-    const res = await fetch(WORKER + '/feladatok/me', { headers: { Authorization: 'Bearer ' + token } });
-    if(!res.ok) throw new Error();
-    const data = await res.json();
-    if(!data.length) { container.innerHTML = '<div style="color:#4a6580;font-size:13px">Nincsenek hozzád rendelt feladatok.</div>'; return; }
-    container.innerHTML = data.map(f => `
-      <div class="feed-item">
-        <div class="feed-title">${f.title || f.name}</div>
-        <div class="feed-meta">${f.description || ''} ${f.deadline ? '• Határidő: ' + f.deadline : ''}</div>
-        <span class="badge ${f.done ? 'badge-ok' : 'badge-warn'}" style="margin-top:6px;display:inline-block">
-          ${f.done ? '✅ Kész' : '⏳ Folyamatban'}
-        </span>
-      </div>
-    `).join('');
-  } catch(e) {
-    container.innerHTML = '<div style="color:#4a6580;font-size:13px">Feladatok nem elérhetők.</div>';
+async function pageUsers(main) {
+  main.innerHTML = `<h2>👥 Felhasználók</h2>
+    <p class="intro">Aki egyszer belépett Discorddal, megjelenik itt. Toborzás után állítsd be dolgozónak, így eléri a panelt.${USER.isAdmin ? '' : ' Supervisort csak admin nevezhet ki.'}</p>
+    <div class="toolbar"><input type="search" id="q" placeholder="Keresés név alapján" style="max-width:280px"></div>
+    <div id="tbl"><div class="skeleton"></div></div>`;
+  let users = [];
+  const roleOf = u => u.is_admin ? 'admin' : u.is_supervisor ? 'supervisor' : u.is_worker ? 'worker' : 'none';
+  function render() {
+    const q = document.getElementById('q').value.toLowerCase();
+    const rows = users.filter(u => (u.discord_username || '').toLowerCase().includes(q));
+    document.getElementById('tbl').innerHTML = `<table class="users"><thead><tr><th>Név</th><th>Szerepkör</th><th class="hide-sm">Utoljára belépett</th></tr></thead><tbody>
+      ${rows.map(u => {
+        const r = roleOf(u);
+        const locked = r === 'admin' || (!USER.isAdmin && r === 'supervisor') || u.id === USER.id;
+        return `<tr><td class="u">${avatar({ id: u.id, avatar: u.avatar, username: u.discord_username })}${esc(u.discord_username)}</td>
+          <td>${locked ? `<span class="badge ${r === 'admin' ? '' : 'blue'}">${{ admin: 'Admin', supervisor: 'Supervisor', worker: 'Dolgozó', none: 'Vendég' }[r]}</span>`
+            : `<select data-uid="${u.id}" aria-label="${esc(u.discord_username)} szerepköre">
+                <option value="none" ${r === 'none' ? 'selected' : ''}>Vendég</option>
+                <option value="worker" ${r === 'worker' ? 'selected' : ''}>Dolgozó</option>
+                ${USER.isAdmin ? `<option value="supervisor" ${r === 'supervisor' ? 'selected' : ''}>Supervisor</option>` : ''}
+              </select>`}</td>
+          <td class="hide-sm muted">${u.last_login ? fmt.ago(u.last_login) : '–'}</td></tr>`;
+      }).join('')}</tbody></table>`;
   }
+  try { users = await api('/admin/users'); } catch (err) { document.getElementById('tbl').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+  render();
+  document.getElementById('q').oninput = render;
+  document.getElementById('tbl').onchange = async e => {
+    const s = e.target.closest('select[data-uid]'); if (!s) return;
+    const u = users.find(x => x.id === s.dataset.uid);
+    try {
+      await api('/admin/role', { method: 'POST', body: { user_id: u.id, role: s.value } });
+      u.is_supervisor = s.value === 'supervisor' ? 1 : 0; u.is_worker = s.value === 'none' ? 0 : 1;
+      toast(`${u.discord_username}: ${s.options[s.selectedIndex].text}.`);
+    } catch (err) { toast(err.message, 'err'); render(); }
+  };
 }
 
-async function togglePending(projectId) {
-  const box = document.getElementById('pending-' + projectId);
-  if(box.style.display === 'block') { box.style.display = 'none'; return; }
-  box.style.display = 'block';
-  box.innerHTML = '<div style="font-size:12px;color:#4a6580">Betöltés...</div>';
-  try {
-    const res = await fetch(WORKER + '/projektek/join/pending?id=' + projectId, {
-      headers: { Authorization: 'Bearer ' + token }
-    });
-    const data = await res.json();
-    if(!data.length) {
-      box.innerHTML = '<div style="font-size:12px;color:#4a6580">Nincs függőben lévő kérelem.</div>';
-      return;
-    }
-
-    // Projekt neve a kártyából
-    const projTitle = document.querySelector(`#proj-${projectId} .proj-title`)?.textContent || projectId;
-
+async function pageProjects(main) {
+  main.innerHTML = `
+    <div class="page-head"><h2>📁 Projektek</h2>${USER.isStaff ? '<button class="btn" id="newProj">Új projekt</button>' : ''}</div>
+    <p class="intro">Hosszabb munkák, amikhez csapat kell. Jelentkezz, és a projekt vezetője elfogadja a kérelmedet.</p>
+    <div class="toolbar"><label><input type="checkbox" id="onlyMine"> csak azok, amikben benne vagyok</label></div>
+    <div id="list"><div class="skeleton"></div></div>`;
+  const list = document.getElementById('list');
+  let projects = [];
+  async function load() {
+    try { projects = await api('/projektek'); } catch (err) { list.innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+    const shown = document.getElementById('onlyMine').checked ? projects.filter(p => p.joined) : projects;
+    list.innerHTML = shown.length ? shown.map(p => `
+      <article class="proj" data-id="${p.id}">
+        <div class="page-head"><div><h3>${esc(p.name)}</h3><div class="small muted">Vezeti: ${esc(p.creator_name || '–')}${p.deadline ? ', határidő: ' + esc(p.deadline) : ''}, ${p.member_count} tag</div></div>
+          <div class="form-actions">
+            ${p.joined ? '<span class="badge approved">Tag vagy</span><button class="linkbtn" data-act="leave">Kilépek</button>'
+              : p.pending ? '<span class="badge pending">Kérelem elküldve</span>'
+              : '<button class="btn sm" data-act="join">Jelentkezem</button>'}
+          </div></div>
+        ${p.description ? `<p style="margin:10px 0 0;white-space:pre-wrap">${esc(p.description)}</p>` : ''}
+        ${p.can_manage ? `<div class="actions" style="margin-top:12px;display:flex;gap:14px;font-size:.9rem">
+          <button class="linkbtn" data-act="manage">Tagok és kérelmek${p.pending_count ? ` (${p.pending_count} új kérelem)` : ''}</button>
+          ${USER.isAdmin ? '<button class="linkbtn danger" data-act="delete">Projekt törlése</button>' : ''}</div>
+          <div class="members" hidden></div>` : ''}
+      </article>`).join('') : `<div class="empty"><strong>${projects.length ? 'Még egy projektben sem vagy benne.' : 'Még nincs projekt.'}</strong>${USER.isStaff && !projects.length ? 'Hozz létre egyet az Új projekt gombbal.' : ''}</div>`;
+  }
+  async function loadMembers(card, id) {
+    const box = card.querySelector('.members');
+    box.hidden = false; box.innerHTML = '<span class="spinner"></span>';
+    const [members, reqs] = await Promise.all([api('/projektek/tagok?id=' + id), api('/projektek/join/pending?id=' + id)]);
     box.innerHTML = `
-      <div style="font-size:13px;font-weight:700;color:#dce8f5;margin-bottom:8px">📋 Csatlakozási kérelmek</div>
-      ${data.map(r => `
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid #1a2c42">
-          <span style="font-size:13px;color:#dce8f5" data-rid="${r.id}">👷 ${r.username}</span>
-          <div style="display:flex;gap:6px">
-            <button class="btn-sm btn-green" onclick="acceptJoin(${r.id},'${projectId}','${r.username}','${projTitle.replace(/'/g,"\\'")}',this)">✅ Elfogad</button>
-            <button class="btn-sm btn-del" onclick="rejectJoin(${r.id},'${projectId}','${r.username}','${projTitle.replace(/'/g,"\\'")}',this)">❌ Elutasít</button>
-          </div>
-        </div>
-      `).join('')}`;
-  } catch(e) {
-    box.innerHTML = '<div style="font-size:12px;color:#f87171">Hiba a kérelmek betöltésekor.</div>';
+      ${reqs.length ? `<b>Csatlakozási kérelmek</b>${reqs.map(r => `<div class="mrow"><span>${esc(r.username)} <span class="small muted">${fmt.ago(r.created_at)}</span></span><span class="form-actions"><button class="btn green sm" data-act="accept" data-rid="${r.id}">Elfogadom</button><button class="btn ghost sm" data-act="reject" data-rid="${r.id}">Elutasítom</button></span></div>`).join('')}` : ''}
+      <b>Tagok (${members.length})</b>
+      ${members.map(m => `<div class="mrow"><span>${esc(m.username)}</span><button class="linkbtn danger" data-act="kick" data-uid="${m.user_id}">Eltávolítás</button></div>`).join('') || '<span class="muted small">Még nincs tag.</span>'}
+      <form class="mrow addm"><input name="u" placeholder="Discord felhasználónév" required style="flex:1"><button class="btn sm blue">Hozzáadás</button></form>`;
+    box.querySelector('.addm').onsubmit = async e => {
+      e.preventDefault();
+      try { await api('/projektek/tag/add', { method: 'POST', body: { project_id: id, username: e.target.u.value } }); toast('Tag hozzáadva.'); loadMembers(card, id); }
+      catch (err) { toast(err.message, 'err'); }
+    };
   }
-}
-async function acceptJoin(requestId, projectId, username, projectName, btn) {
-  btn.disabled = true;
-  const res = await fetch(WORKER + '/projektek/join/accept', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-    body: JSON.stringify({ request_id: requestId })
+  list.onclick = async e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const card = b.closest('.proj'), id = card.dataset.id, act = b.dataset.act;
+    const p = projects.find(x => x.id === id);
+    try {
+      if (act === 'manage') { const box = card.querySelector('.members'); if (!box.hidden) { box.hidden = true; return; } return await loadMembers(card, id); }
+      if (act === 'join') { await api('/projektek/join', { method: 'POST', body: { project_id: id } }); toast('Kérelem elküldve a projekt vezetőjének.'); }
+      if (act === 'leave') { if (!confirm(`Kilépsz ebből: ${p.name}?`)) return; await api('/projektek/leave', { method: 'POST', body: { project_id: id } }); toast('Kiléptél a projektből.'); }
+      if (act === 'delete') { if (!confirm(`Törlöd a projektet: ${p.name}?`)) return; await api('/projektek/delete', { method: 'POST', body: { project_id: id } }); toast('Projekt törölve.'); }
+      if (act === 'accept' || act === 'reject') { await api('/projektek/join/' + act, { method: 'POST', body: { request_id: Number(b.dataset.rid) } }); toast(act === 'accept' ? 'Felvetted a projektbe.' : 'Kérelem elutasítva.'); await loadMembers(card, id); }
+      if (act === 'kick') { if (!confirm('Eltávolítod a projektből?')) return; await api('/projektek/tag/kick', { method: 'POST', body: { project_id: id, user_id: b.dataset.uid } }); return await loadMembers(card, id); }
+      if (['join', 'leave', 'delete'].includes(act)) load();
+    } catch (err) { toast(err.message, 'err'); }
+  };
+  document.getElementById('onlyMine').onchange = load;
+  document.getElementById('newProj')?.addEventListener('click', () => {
+    openDialog('Új projekt', `<form class="form" id="pForm">
+      <div class="field"><label for="pName">Név <span class="req">*</span></label><input id="pName" required maxlength="120" placeholder="pl. Téli síkosságmentesítés"></div>
+      <div class="field"><label for="pDesc">Leírás</label><textarea id="pDesc" maxlength="2000"></textarea></div>
+      <div class="field"><label for="pDl">Határidő</label><input id="pDl" type="date"></div>
+      <div class="form-actions"><button class="btn">Létrehozás</button></div></form>`);
+    document.getElementById('pForm').onsubmit = async e => {
+      e.preventDefault();
+      try { await api('/projektek', { method: 'POST', body: { name: pName.value, description: pDesc.value, deadline: pDl.value } }); dlg.close(); toast('Projekt létrehozva, és kikerült a Discordra.'); load(); }
+      catch (err) { toast(err.message, 'err'); }
+    };
   });
-  if(res.ok) {
-    await sendWebhook(
-      'https://discord.com/api/webhooks/1506969412643717210/-ILvEaKX6heAf_EH8MuROOGv5UAOT4IK8uicIMejp3zgXFjRijDFq6fkCXKhxBuyStM9',
-      buildEmbed('✅ Projekt csatlakozás elfogadva', 0x22c55e, [
-        ['Dolgozó',   username],
-        ['Projekt',   projectName],
-        ['Elfogadta', user?.username],
-        ['Státusz',   '✅ Elfogadva']
-      ])
-    );
-    togglePending(projectId);
-    loadProjektek();
-  }
-}
-async function rejectJoin(requestId, projectId, username, projectName, btn) {
-  btn.disabled = true;
-  const res = await fetch(WORKER + '/projektek/join/reject', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-    body: JSON.stringify({ request_id: requestId })
-  });
-  if(res.ok) {
-    await sendWebhook(
-      'https://discord.com/api/webhooks/1506969412643717210/-ILvEaKX6heAf_EH8MuROOGv5UAOT4IK8uicIMejp3zgXFjRijDFq6fkCXKhxBuyStM9',
-      buildEmbed('❌ Projekt csatlakozás elutasítva', 0xdc2626, [
-        ['Dolgozó',    username],
-        ['Projekt',    projectName],
-        ['Elutasítta', user?.username],
-        ['Státusz',    '❌ Elutasítva']
-      ])
-    );
-    togglePending(projectId);
-    loadProjektek();
-  }
-}
-// ── RECENT ACTIVITY ───────────────────────────────────────────────────────
-function loadRecentActivity() {
-  const items = [];
-  Object.entries(LS).forEach(([k, lsKey]) => {
-    const data = JSON.parse(localStorage.getItem(lsKey) || '[]');
-    data.forEach(item => { if(item.userId === user?.id) items.push({...item, _type: k}); });
-  });
-  items.sort((a,b) => (b.rogzitveKor || '').localeCompare(a.rogzitveKor || ''));
-  const container = document.getElementById('recentActivity');
-  if(!items.length) { container.innerHTML = '<div style="color:#4a6580">Még nincs tevékenység.</div>'; return; }
-  const icons = { bejelentesek:'📢', hirek:'📰', utasitasok:'📋', palyazatok:'💡', szolgalati:'📓', tankolas:'⛽', tarolo:'🏪' };
-  container.innerHTML = items.slice(0,8).map(item => `
-    <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #1a2c42">
-      <span style="font-size:18px">${icons[item._type] || '📝'}</span>
-      <div>
-        <div style="font-size:13px;color:#dce8f5">${item.cim || item.kezdete || item.datum || '—'}</div>
-        <div style="font-size:11px;color:#4a6580">${item.rogzitveKor || ''}</div>
-      </div>
-    </div>
-  `).join('');
+  load();
 }
 
-// ── INIT ──────────────────────────────────────────────────────────────────
-async function init() {
-  if(!token) {
-    document.getElementById('noAccess').style.display = 'flex';
-    document.querySelector('.layout').style.display = 'none';
-    document.querySelector('header').style.display = 'none';
+// ── Indítás ─────────────────────────────────────────────────────────
+MK.ready.then(async user => {
+  const root = document.getElementById('root');
+  if (!user) {
+    root.innerHTML = `<div class="no-access"><h2>Dolgozói panel</h2><p class="muted">A panel a mérnökség dolgozóinak szól. Lépj be a Discord-fiókoddal.</p><a class="btn discord" href="${loginUrl()}">Belépés Discorddal</a></div>`;
     return;
   }
-  try {
-    const res = await fetch(WORKER + '/me', { headers: { Authorization: 'Bearer ' + token } });
-    if(!res.ok) throw new Error('Unauthorized');
-    user = await res.json();
-  } catch(e) {
-    document.getElementById('noAccess').style.display = 'flex';
-    document.querySelector('.layout').style.display = 'none';
+  if (!user.isWorker) {
+    root.innerHTML = `<div class="no-access"><h2>Még nem vagy dolgozó</h2><p class="muted">A panelt toborzás után éred el, amikor egy supervisor dolgozónak állít be. Addig jelentkezz a következő toborzásra.</p><a class="btn" href="index.html#esemenyek">Toborzások megtekintése</a></div>`;
     return;
   }
-
-  if(!user.isAdmin && !user.isSupervisor && !user.isWorker) {
-    document.getElementById('noAccess').style.display = 'flex';
-    document.querySelector('.layout').style.display = 'none';
-    return;
-  }
-
-  if(user.isAdmin || user.isSupervisor) {
-    document.getElementById('bejelentesPost').style.display = 'block';
-    document.getElementById('hirPost').style.display = 'block';
-    document.getElementById('utasitasPost').style.display = 'block';
-    document.getElementById('projektCreatePanel').style.display = 'block';
-  }
-
-  if(user.isAdmin) {
-    document.getElementById('adminPanelBtn').style.display = 'inline-block';
-  }
-
-  document.getElementById('userName').textContent =
-    (user.isAdmin ? '🔒 Admin' : user.isSupervisor ? '👤 Supervisor' : '👷 Dolgozó') + ': ' + user.username;
-  document.getElementById('dashName').textContent = user.username || '';
-
-  // Szolgálati napló: alapértelmezett idő most
-  const dt = nowDT();
-  const svK = document.getElementById('svKezdete');
-  const svV = document.getElementById('svVege');
-  if(svK) svK.value = dt;
-  if(svV) svV.value = dt;
-
-  // Tankolás, tároló: mai dátum
-  const d = today();
-  ['tankDatum','taroDatum'].forEach(id => { const el = document.getElementById(id); if(el) el.value = d; });
-
-  renderFeed('bejelentesekFeed', LS.bejelentesek);
-  loadRecentActivity();
-}
-
-function logout() {
-  localStorage.removeItem('mk_token');
-  window.location.href = '/mk-mernokseg/';
-}
-init();
+  USER = user;
+  try { [META, STATS] = await Promise.all([api('/meta'), api('/stats')]); }
+  catch (err) { root.innerHTML = `<div class="no-access"><h2>A panel most nem tölthető be</h2><p class="muted">${esc(err.message)}</p><button class="btn" onclick="location.reload()">Újrapróbálom</button></div>`; return; }
+  root.innerHTML = `<div class="app"><nav class="side" id="side" aria-label="Panel menü"></nav>
+    <div><div class="mobile-nav"><label class="visually-hidden" for="mnav">Oldal</label><select id="mnav"></select></div><main class="content" id="main"></main></div></div>`;
+  document.getElementById('mnav').onchange = e => { location.hash = e.target.value; };
+  window.addEventListener('hashchange', route);
+  route();
+});
 </script>
 </body>
 </html>

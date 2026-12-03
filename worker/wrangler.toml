@@ -1,0 +1,20 @@
+# Cloudflare Worker – Mezőkovácsházi Mérnökség API
+# A név maradjon "mk", így a cím továbbra is https://mk.<fiók>.workers.dev
+name = "mk"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+# A Cloudflare felületen beállított változókat/secreteket deploykor ne törölje
+keep_vars = true
+
+[vars]
+SITE_URL = "https://ladanyidaniel.github.io/mk-mernokseg"
+ADMINS = "daniell5818"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mk-db"
+# A GitHub Action deploykor automatikusan kitölti a már meglévő adatbázis ID-jével
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[observability]
+enabled = true

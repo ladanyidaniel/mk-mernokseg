@@ -1,0 +1,188 @@
+/* =====================================================================
+   Mezőkovácsházi Mérnökség – közös stíluslap
+   Irány: a magyar közúti jelzések világa. Világos beton alap, aszfalt
+   szöveg, Magyar Közút narancs, kék tájékoztató tábla fehér kerettel.
+   ===================================================================== */
+@import url('https://fonts.googleapis.com/css2?family=Overpass:ital,wght@0,400;0,600;0,800;1,400&display=swap');
+
+:root {
+  --beton: #e8ebea;        /* oldal háttér */
+  --beton-2: #f6f7f6;      /* felületek */
+  --beton-3: #d5dad8;      /* vonalak */
+  --aszfalt: #23282d;      /* szöveg */
+  --aszfalt-2: #545d65;    /* másodlagos szöveg */
+  --kozut: #ee7203;        /* Magyar Közút narancs */
+  --kozut-d: #c75c00;
+  --navy: #142135;         /* a plakátok sötétkékje */
+  --tabla: #1c4f93;        /* tájékoztató tábla kék */
+  --tabla-d: #143a6e;
+  --sarga: #f2c200;        /* figyelmeztetés */
+  --zold: #1d8048;
+  --piros: #c3262a;
+  --radius: 10px;
+  --font: 'Overpass', 'Segoe UI', system-ui, sans-serif;
+  --shadow: 0 1px 0 rgba(35, 40, 45, .06), 0 6px 18px -10px rgba(35, 40, 45, .35);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; font-family: var(--font); font-size: 16px; line-height: 1.55;
+  color: var(--aszfalt); background: var(--beton);
+  -webkit-font-smoothing: antialiased;
+}
+img { max-width: 100%; display: block; }
+a { color: var(--tabla); text-underline-offset: 3px; }
+a:hover { color: var(--kozut-d); }
+h1, h2, h3, h4 { line-height: 1.15; margin: 0 0 .5em; font-weight: 800; letter-spacing: -.01em; }
+h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); }
+h2 { font-size: clamp(1.5rem, 3vw, 2rem); }
+h3 { font-size: 1.2rem; }
+p { margin: 0 0 1em; }
+:focus-visible { outline: 3px solid var(--sarga); outline-offset: 2px; border-radius: 4px; }
+.muted { color: var(--aszfalt-2); }
+.small { font-size: .875rem; }
+.wrap { width: min(1120px, 100% - 40px); margin-inline: auto; }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* ── Fejléc ─────────────────────────────────────────────────────────── */
+.topbar { background: var(--navy); color: #fff; position: sticky; top: 0; z-index: 50; }
+.topbar .wrap { display: flex; align-items: center; gap: 24px; min-height: 64px; }
+.brand { display: flex; align-items: center; gap: 12px; color: #fff; text-decoration: none; font-weight: 800; line-height: 1.05; }
+.brand img { width: 34px; height: 38px; }
+.brand small { display: block; font-weight: 400; font-size: .78rem; color: #b9c1c7; }
+.brand:hover { color: #fff; }
+.mainnav { display: flex; gap: 4px; margin-left: auto; }
+.mainnav a { color: #dfe4e7; text-decoration: none; padding: 8px 12px; border-radius: 8px; font-weight: 600; font-size: .95rem; }
+.mainnav a:hover, .mainnav a[aria-current="page"] { background: rgba(255, 255, 255, .09); color: #fff; }
+.userslot { display: flex; align-items: center; gap: 10px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 999px; background: rgba(255, 255, 255, .08); color: #fff; font-weight: 600; font-size: .9rem; }
+.chip img, .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--tabla); object-fit: cover; }
+.avatar-fallback { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--tabla); color: #fff; font-weight: 800; font-size: .85rem; }
+.role { font-size: .72rem; font-weight: 800; padding: 1px 7px; border-radius: 4px; background: var(--kozut); color: #fff; }
+.role.sv { background: var(--tabla); }
+.role.worker { background: #5c6670; }
+.menu-toggle { display: none; background: none; border: 0; color: #fff; font-size: 1.5rem; cursor: pointer; }
+@media (max-width: 860px) {
+  .menu-toggle { display: block; margin-left: auto; }
+  .mainnav { display: none; position: absolute; top: 64px; left: 0; right: 0; flex-direction: column; background: var(--navy); padding: 8px 20px 16px; }
+  .mainnav.open { display: flex; }
+  .userslot .chip span.name, .userslot .chip .role { display: none; }
+  .brand small { display: none; }
+  .topbar .wrap { gap: 12px; }
+}
+
+/* ── Gombok, űrlapok ───────────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  font: 700 .95rem/1 var(--font); padding: 12px 18px; border-radius: 8px; border: 2px solid transparent;
+  cursor: pointer; text-decoration: none; background: var(--kozut); color: #fff; transition: background .15s, transform .1s;
+}
+.btn:hover { background: var(--kozut-d); color: #fff; }
+.btn:active { transform: translateY(1px); }
+.btn[disabled] { opacity: .55; cursor: not-allowed; }
+.btn.blue { background: var(--tabla); } .btn.blue:hover { background: var(--tabla-d); }
+.btn.discord { background: #5865f2; } .btn.discord:hover { background: #4752c4; }
+.btn.ghost { background: transparent; color: var(--aszfalt); border-color: var(--beton-3); }
+.btn.ghost:hover { border-color: var(--aszfalt-2); color: var(--aszfalt); }
+.btn.light { background: rgba(255, 255, 255, .1); color: #fff; }
+.btn.light:hover { background: rgba(255, 255, 255, .18); }
+.btn.green { background: var(--zold); } .btn.green:hover { background: #166a3b; }
+.btn.red { background: var(--piros); } .btn.red:hover { background: #a11e22; }
+.btn.sm { padding: 7px 12px; font-size: .85rem; border-radius: 6px; }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--tabla); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.linkbtn.danger { color: var(--piros); }
+
+.form { display: grid; gap: 14px; }
+.form .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+.field { display: grid; gap: 5px; }
+.field label { font-weight: 600; font-size: .9rem; }
+.field label .req { color: var(--kozut-d); }
+input, select, textarea {
+  font: inherit; color: inherit; width: 100%; padding: 10px 12px; border-radius: 8px;
+  border: 1.5px solid var(--beton-3); background: #fff;
+}
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--tabla); box-shadow: 0 0 0 3px rgba(28, 79, 147, .15); }
+textarea { min-height: 110px; resize: vertical; }
+.file-drop { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1.5px dashed var(--beton-3); border-radius: 8px; background: #fff; cursor: pointer; }
+.file-drop img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; }
+.form-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+/* ── Tábla (a márka fő eleme) ─────────────────────────────────────── */
+.sign {
+  --sign: var(--tabla);
+  background: var(--sign); color: #fff; border-radius: 14px; padding: 26px 28px;
+  box-shadow: inset 0 0 0 4px var(--sign), inset 0 0 0 7px #fff, var(--shadow);
+}
+.sign.orange { --sign: var(--kozut); }
+.sign.dark { --sign: var(--aszfalt); }
+.sign h2, .sign h3 { color: #fff; }
+.sign a { color: #fff; }
+
+/* Kis jelzőtábla-ikonok eseménytípusokhoz */
+.pict { flex: none; display: inline-grid; place-items: center; width: 34px; height: 34px; font-size: 1.05rem; color: #fff; font-weight: 800; }
+.pict.lezaras { background: var(--tabla); border-radius: 6px; box-shadow: inset 0 0 0 2px var(--tabla), inset 0 0 0 3.5px #fff; }
+.pict.toborzas { background: var(--kozut); border-radius: 6px; box-shadow: inset 0 0 0 2px var(--kozut), inset 0 0 0 3.5px #fff; }
+.pict.foglalas { background: var(--zold); border-radius: 6px; box-shadow: inset 0 0 0 2px var(--zold), inset 0 0 0 3.5px #fff; }
+
+/* ── Felületek ─────────────────────────────────────────────────────── */
+.panel { background: var(--beton-2); border: 1px solid var(--beton-3); border-radius: var(--radius); padding: 22px; }
+.panel + .panel { margin-top: 18px; }
+.panel > h3:first-child, .panel > h2:first-child { margin-top: 0; }
+.empty { padding: 26px; text-align: center; color: var(--aszfalt-2); border: 1.5px dashed var(--beton-3); border-radius: var(--radius); }
+.empty strong { display: block; color: var(--aszfalt); margin-bottom: 4px; }
+
+.badge { display: inline-flex; align-items: center; gap: 4px; font-size: .78rem; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: var(--beton); color: var(--aszfalt-2); white-space: nowrap; }
+.badge.pending { background: #fff4c2; color: #7a5b00; }
+.badge.approved { background: #d6f0e0; color: #135a32; }
+.badge.rejected { background: #f8d9da; color: #8b1a1d; }
+.badge.live { background: var(--piros); color: #fff; }
+.badge.blue { background: #dbe6f5; color: var(--tabla-d); }
+
+/* Lista elemek (bejegyzések, ticketek, események) */
+.items { display: grid; gap: 10px; }
+.item { background: #fff; border: 1px solid var(--beton-3); border-radius: var(--radius); }
+.item summary { list-style: none; cursor: pointer; padding: 14px 16px; display: flex; gap: 12px; align-items: flex-start; }
+.item summary::-webkit-details-marker { display: none; }
+.item summary .grow { flex: 1; min-width: 0; }
+.item summary .title { font-weight: 800; }
+.item summary .meta { font-size: .85rem; color: var(--aszfalt-2); }
+.item[open] summary { border-bottom: 1px solid var(--beton); }
+.item .body { padding: 14px 16px 16px; }
+.item .body .text { white-space: pre-wrap; margin-bottom: 12px; }
+.item .actions { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 10px; font-size: .9rem; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: .92rem; margin: 0 0 12px; }
+.kv dt { color: var(--aszfalt-2); }
+.kv dd { margin: 0; font-weight: 600; }
+.thumb { max-width: 280px; border-radius: 8px; border: 1px solid var(--beton-3); }
+.note { padding: 10px 12px; border-left: 4px solid var(--beton-3); background: var(--beton-2); border-radius: 0 6px 6px 0; font-size: .92rem; }
+.note.approved { border-color: var(--zold); } .note.rejected { border-color: var(--piros); }
+
+/* ── Toast ─────────────────────────────────────────────────────────── */
+#toasts { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 200; display: grid; gap: 8px; width: min(440px, 92vw); }
+.toast { background: var(--aszfalt); color: #fff; padding: 12px 16px; border-radius: 8px; box-shadow: var(--shadow); border-left: 5px solid var(--zold); animation: toast-in .2s ease-out; }
+.toast.err { border-left-color: var(--piros); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+
+/* ── Párbeszédablak ───────────────────────────────────────────────── */
+dialog { border: 0; border-radius: 12px; padding: 0; width: min(560px, 94vw); box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .5); color: var(--aszfalt); }
+dialog::backdrop { background: rgba(35, 40, 45, .55); }
+dialog .dlg-head { padding: 18px 22px; border-bottom: 1px solid var(--beton); display: flex; justify-content: space-between; align-items: center; }
+dialog .dlg-head h3 { margin: 0; }
+dialog .dlg-body { padding: 20px 22px; }
+dialog .close { background: none; border: 0; font-size: 1.4rem; cursor: pointer; color: var(--aszfalt-2); }
+
+/* ── Lábléc ────────────────────────────────────────────────────────── */
+.footer { background: var(--navy); color: #b9c1c7; margin-top: 72px; padding: 32px 0 28px; font-size: .9rem; position: relative; }
+/* A plakátok alján lévő narancs-fehér terelőcsík */
+.footer::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 8px; background: repeating-linear-gradient(-45deg, #ff9412 0 12px, #fff 12px 22px); }
+.footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; }
+.footer a { color: #dfe4e7; margin-left: 18px; }
+.footer .brand { font-size: .95rem; }
+
+/* ── Töltés ────────────────────────────────────────────────────────── */
+.spinner { width: 18px; height: 18px; border: 3px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: spin .7s linear infinite; vertical-align: -3px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.skeleton { height: 64px; border-radius: var(--radius); background: linear-gradient(90deg, #f0f2f1, #e3e7e5, #f0f2f1); background-size: 200% 100%; animation: sk 1.2s infinite; }
+@keyframes sk { to { background-position: -200% 0; } }

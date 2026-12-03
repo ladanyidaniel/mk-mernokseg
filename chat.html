@@ -2,340 +2,199 @@
 <html lang="hu">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Segítség – Mezőkovácsházi Mérnökség</title>
-  <link rel="icon" type="image/png" href="assets/sarokLogo.png">
-  <script>history.replaceState(null,'','/mk-mernokseg/chat');</script>
+  <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/mk.css">
+  <script src="assets/js/mk.js"></script>
   <style>
-    *{box-sizing:border-box;margin:0;padding:0}
-    #loader{position:fixed;inset:0;background:#0f1826;display:flex;align-items:center;justify-content:center;z-index:9999;transition:opacity .5s ease}
-    #loader.hide{opacity:0;pointer-events:none}
-    .loader-inner{display:flex;flex-direction:column;align-items:center;gap:16px}
-    .loader-logo{width:64px;height:64px;animation:pulse 1.2s ease-in-out infinite}
-    @keyframes pulse{0%,100%{opacity:.4;transform:scale(.95)}50%{opacity:1;transform:scale(1.05)}}
-    .loader-bar{width:180px;height:3px;background:#1a2c42;border-radius:999px;overflow:hidden}
-    .loader-bar-inner{height:100%;width:0;background:#ef7a14;border-radius:999px;animation:bar 1.4s ease forwards}
-    @keyframes bar{to{width:100%}}
-    body{font-family:Arial,sans-serif;background:#0f1826;color:#dce8f5;display:flex;flex-direction:column;height:100vh;overflow:hidden;opacity:0;transition:opacity .4s ease}
-    body.loaded{opacity:1}
-    header{background:#121d2e;border-bottom:1px solid #243347;padding:14px 24px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
-    .brand{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:700}
-    .brand img{height:30px}
-    .brand span{color:#ef7a14}
-    header a{color:#8fa4bc;font-size:13px}
-    .tabs{display:flex;background:#0d1623;border-bottom:1px solid #243347;flex-shrink:0}
-    .tab{padding:13px 22px;cursor:pointer;font-size:14px;font-weight:600;color:#4a6580;border-bottom:3px solid transparent;transition:.15s;user-select:none}
-    .tab:hover{color:#8fa4bc}
-    .tab.active{color:#ef7a14;border-bottom-color:#ef7a14}
-    .tab-badge{background:#ef7a14;color:#fff;border-radius:999px;font-size:11px;padding:1px 6px;margin-left:5px;font-weight:700}
-    .panel{flex:1;display:none;flex-direction:column;overflow:hidden}
-    .panel.active{display:flex}
-    .chat-hero{width:100%;max-height:130px;object-fit:cover;flex-shrink:0;opacity:.85}
-    .ai-body{flex:1;overflow-y:auto;padding:18px 20px;display:flex;flex-direction:column;gap:12px}
-    .ai-msg{max-width:82%;padding:11px 15px;border-radius:14px;font-size:14px;line-height:1.55}
-    .ai-msg.bot{background:#162233;border:1px solid #1f3047;align-self:flex-start;border-radius:4px 14px 14px 14px}
-    .ai-msg.user{background:#1a3a5c;align-self:flex-end;border-radius:14px 4px 14px 14px}
-    .ai-chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 20px 12px}
-    .chip{background:#1a2c42;border:1px solid #2b4668;color:#8fa4bc;padding:7px 13px;border-radius:10px;cursor:pointer;font-size:13px;transition:.15s}
-    .chip:hover{background:#1f3a5f;color:#dce8f5}
-    .ai-input-row{display:flex;gap:8px;padding:12px 16px;background:#121d2e;border-top:1px solid #243347;flex-shrink:0}
-    .ai-input-row input{flex:1;padding:10px 13px;border-radius:9px;border:1px solid #2b4668;background:#0f1826;color:#dce8f5;font-size:14px}
-    .ai-input-row button{padding:10px 16px;background:#5865F2;color:#fff;border:none;border-radius:9px;cursor:pointer;font-weight:700}
-    .sat-box{background:#162233;border:1px solid #1f3047;border-radius:14px;padding:16px;margin:4px 0}
-    .sat-box p{font-size:14px;margin-bottom:12px;color:#8fa4bc}
-    .sat-btns{display:flex;gap:10px}
-    .sat-btn{flex:1;padding:10px;border-radius:9px;border:none;cursor:pointer;font-size:13px;font-weight:700}
-    .sat-yes{background:#0d2b1e;color:#86efac;border:1px solid #166534}
-    .sat-yes:hover{background:#166534;color:#fff}
-    .sat-no{background:#2c1215;color:#f87171;border:1px solid #7f1d1d}
-    .sat-no:hover{background:#7f1d1d;color:#fff}
-    .login-notice{text-align:center;padding:32px;color:#7a94ad;font-size:14px}
-    .login-notice a{color:#ef7a14}
-    .ticket-list{flex:1;overflow-y:auto;padding:16px}
-    .ticket-item{background:#162233;border:1px solid #243347;border-radius:12px;padding:14px 16px;margin-bottom:10px;cursor:pointer;transition:.15s}
-    .ticket-item:hover{border-color:#ef7a14}
-    .ticket-item h4{font-size:14px;margin-bottom:4px}
-    .ticket-item p{font-size:12px;color:#4a6580}
-    .ticket-status{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;margin-left:8px}
-    .st-idle{background:#2c1e0e;color:#ffb86c}
-    .st-open{background:#0d2b1e;color:#86efac}
-    .st-closed{background:#1a1a2e;color:#4a6580}
-    .ticket-msgs{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:9px}
-    .tmsg{padding:9px 13px;border-radius:11px;font-size:13px;max-width:76%;line-height:1.5}
-    .tmsg.staff{background:#1a3a5c;align-self:flex-start;border-radius:4px 11px 11px 11px}
-    .tmsg.user-msg{background:#162233;border:1px solid #1f3047;align-self:flex-end;border-radius:11px 4px 11px 11px}
-    .tmsg.system{background:#1a2c42;align-self:center;color:#8fa4bc;font-style:italic;font-size:12px;border-radius:9px;max-width:90%;text-align:center}
-    .tmsg-name{font-size:11px;color:#4a6580;margin-bottom:3px}
-    .ticket-actions{padding:10px 16px;background:#121d2e;border-top:1px solid #243347;display:flex;gap:8px;flex-shrink:0;flex-wrap:wrap}
-    .btn-claim{background:#22c55e;color:#fff;border:none;padding:9px 16px;border-radius:8px;cursor:pointer;font-weight:700;font-size:13px}
-    .btn-close{background:#7f1d1d;color:#fca5a5;border:none;padding:9px 16px;border-radius:8px;cursor:pointer;font-weight:700;font-size:13px}
-    .btn-back{background:#1a2c42;color:#8fa4bc;border:none;padding:9px 14px;border-radius:8px;cursor:pointer;font-size:13px}
-    .btn-unclaim{background:#1a2c42;color:#60a5fa;border:1px solid #2b4668;padding:9px 14px;border-radius:8px;cursor:pointer;font-size:13px}
-    .idle-banner{background:#2c1e0e;color:#ffb86c;border-radius:10px;padding:10px 14px;font-size:13px;margin:0 16px 10px;flex-shrink:0}
-    .ticket-input-row{display:flex;gap:8px;padding:10px 16px;background:#121d2e;border-top:1px solid #243347;flex-shrink:0}
-    .ticket-input-row input{flex:1;padding:9px 13px;border-radius:9px;border:1px solid #2b4668;background:#0f1826;color:#dce8f5;font-size:13px}
-    .ticket-input-row button{padding:9px 15px;background:#5865F2;color:#fff;border:none;border-radius:9px;cursor:pointer;font-weight:700;font-size:13px}
-    .empty-note{color:#4a6580;font-size:14px;text-align:center;padding:32px}
+    .page { padding: 44px 0; }
+    .grid { display: grid; grid-template-columns: 360px 1fr; gap: 24px; align-items: start; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .faq { display: grid; gap: 8px; }
+    .faq details { background: #fff; border: 1px solid var(--beton-3); border-radius: 8px; }
+    .faq summary { cursor: pointer; padding: 12px 14px; font-weight: 700; }
+    .faq details > div { padding: 0 14px 14px; color: var(--aszfalt-2); font-size: .95rem; }
+    .tlist { display: grid; gap: 8px; align-content: start; }
+    .trow { display: flex; gap: 12px; align-items: center; text-align: left; width: 100%; background: #fff; border: 1.5px solid var(--beton-3); border-radius: 8px; padding: 12px 14px; cursor: pointer; font: inherit; color: inherit; }
+    .trow:hover { border-color: var(--aszfalt-2); }
+    .trow[aria-current="true"] { border-color: var(--tabla); box-shadow: 0 0 0 3px rgba(28,79,147,.12); }
+    .trow .grow { flex: 1; min-width: 0; }
+    .trow b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .conv { display: flex; flex-direction: column; height: min(640px, 75vh); background: #fff; border: 1px solid var(--beton-3); border-radius: var(--radius); overflow: hidden; }
+    .conv-head { padding: 14px 18px; border-bottom: 1px solid var(--beton); display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+    .conv-head h3 { margin: 0; }
+    .msgs { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 10px; background: var(--beton-2); }
+    .msg { max-width: 75%; padding: 10px 14px; border-radius: 12px; background: #fff; border: 1px solid var(--beton-3); white-space: pre-wrap; }
+    .msg.me { align-self: flex-end; background: var(--tabla); color: #fff; border-color: var(--tabla); }
+    .msg.staff:not(.me) { border-left: 4px solid var(--kozut); }
+    .msg .who { font-size: .78rem; font-weight: 800; opacity: .75; margin-bottom: 2px; }
+    .msg.system { align-self: center; background: none; border: 0; font-size: .85rem; color: var(--aszfalt-2); }
+    .composer { display: flex; gap: 10px; padding: 12px; border-top: 1px solid var(--beton); }
+    .composer textarea { min-height: 46px; height: 46px; }
   </style>
 </head>
-<body>
-<div id="loader"><div class="loader-inner"><img src="assets/sarokLogo.png" class="loader-logo" alt=""><div class="loader-bar"><div class="loader-bar-inner"></div></div></div></div>
-<header>
-  <div class="brand"><img src="assets/sarokLogo.png" alt="logo"> Mezőkovácsházi <span>&nbsp;Mérnökség</span></div>
-  <a href="/mk-mernokseg/">← Főoldal</a>
-</header>
-<div class="tabs">
-  <div class="tab active" onclick="switchTab('ai')" id="tab-ai">🤖 AI Segítség</div>
-  <div class="tab" onclick="switchTab('tickets')" id="tab-tickets">🎫 Ticketek <span class="tab-badge" id="ticketBadge" style="display:none">0</span></div>
-</div>
-<div class="panel active" id="panel-ai">
-  <img src="assets/Utinfo.png" alt="Útinfo" class="chat-hero">
-  <div class="ai-body" id="aiBody"></div>
-  <div class="ai-chips" id="aiChips"></div>
-  <div class="ai-input-row">
-    <input type="text" id="aiInput" placeholder="Írj kérdést..." maxlength="300" onkeydown="if(event.key==='Enter')aiSend()">
-    <button onclick="aiSend()">▶ Küldés</button>
-  </div>
-</div>
-<div class="panel" id="panel-tickets">
-  <div id="ticketListView" style="display:flex;flex-direction:column;flex:1;overflow:hidden">
-    <div class="ticket-list" id="ticketListEl"></div>
-    <div style="padding:12px 16px;background:#0d1623;border-top:1px solid #243347;flex-shrink:0" id="newTicketRow"></div>
-  </div>
-  <div id="ticketChatView" style="display:none;flex:1;flex-direction:column;overflow:hidden">
-    <div id="idleBanner" class="idle-banner" style="display:none">⏳ Várakozás – egy supervisor hamarosan átveszi a ticketedet.</div>
-    <div class="ticket-msgs" id="ticketMsgs"></div>
-    <div class="ticket-actions" id="ticketActionBar"></div>
-    <div class="ticket-input-row" id="ticketInputRow" style="display:none">
-      <input type="text" id="ticketMsgInput" placeholder="Írj üzenetet..." maxlength="500" onkeydown="if(event.key==='Enter')ticketSend()">
-      <button onclick="ticketSend()">▶ Küldés</button>
+<body data-page="chat">
+<header id="topbar"></header>
+<main class="page">
+  <div class="wrap">
+    <h1 style="font-size:clamp(2rem,4vw,2.6rem)">Segítség</h1>
+    <p class="muted" style="max-width:60ch">Nézd meg a gyakori kérdéseket. Ha nem találod a választ, nyiss egy ticketet, és egy supervisor válaszol neked.</p>
+    <div class="grid">
+      <aside>
+        <h3>Gyakori kérdések</h3>
+        <div class="faq">
+          <details><summary>Milyen utak vannak most lezárva?</summary><div id="faqRoads">Betöltés…</div></details>
+          <details><summary>Hogyan jelentkezhetek oktatásra vagy toborzásra?</summary><div>Lépj be Discorddal, majd a főoldal <a href="index.html#esemenyek">Közelgő események</a> listájában kattints a <b>Jelentkezem</b> gombra. A létszám a Discordon is azonnal frissül.</div></details>
+          <details><summary>Mikor lesz a következő toborzás?</summary><div id="faqNext">Betöltés…</div></details>
+          <details><summary>Hogyan lesz dolgozói fiókom?</summary><div>Sikeres toborzás után egy supervisor dolgozóvá állít be. Ezután a fejlécben megjelenik a <b>Dolgozói panel</b>, ahol naplózhatsz és kérelmet adhatsz be.</div></details>
+          <details><summary>Lemondhatom a jelentkezésemet?</summary><div>Igen. Az esemény sorában vagy az esemény oldalán kattints a <b>Lemondom</b> gombra.</div></details>
+        </div>
+      </aside>
+      <section id="tickets"></section>
     </div>
   </div>
-</div>
+</main>
+<footer id="footer"></footer>
 <script>
-const WORKER_URL='https://mk.gekox1111.workers.dev';
-const DISCORD_CLIENT_ID='1506719802390085778';
-const REDIRECT_URI=encodeURIComponent('https://gekox23.github.io/mk-mernokseg/callback.html');
-const DISCORD_OAUTH_URL=`https://discord.com/oauth2/authorize?client_id=${DISCORD_CLIENT_ID}&response_type=code&redirect_uri=${REDIRECT_URI}&scope=email+identify`;
-let currentUser=null,activeTicketId=null,ticketPollInterval=null,aiDone=false;
-function getToken(){return localStorage.getItem('mk_token');}
-function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
-async function init(){
-  const token=getToken();
-  if(token){try{const res=await fetch(WORKER_URL+'/me',{headers:{Authorization:'Bearer '+token}});if(res.ok)currentUser=await res.json();}catch(e){}}
-  aiStart();setupTickets();
-  setTimeout(()=>{document.getElementById('loader').classList.add('hide');document.body.classList.add('loaded');},600);
-}
-function switchTab(name){
-  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
-  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
-  document.getElementById('tab-'+name).classList.add('active');
-  document.getElementById('panel-'+name).classList.add('active');
-  if(name==='tickets')refreshTickets();
-}
-const AI_GREET='👋 Szia! Én az MK Mérnökség AI asszisztense vagyok. Miben segíthetek?';
-const QUICK_CHIPS=['📅 Mikor lesz esemény?','🚧 Aktív útlezárások','📋 Hogyan jelentkezzek?','👥 Mi az a toborzás?','📚 Mi az az oktatás?'];
-function aiStart(){addAiMsg('bot',AI_GREET);showChips(QUICK_CHIPS);}
-function showChips(chips){const el=document.getElementById('aiChips');el.innerHTML=chips.map(c=>`<div class="chip" onclick="aiChipClick('${esc(c)}')">${esc(c)}</div>`).join('');}
-function hideChips(){document.getElementById('aiChips').innerHTML='';}
-function addAiMsg(type,html){const body=document.getElementById('aiBody');const div=document.createElement('div');div.className='ai-msg '+type;div.innerHTML=html;body.appendChild(div);body.scrollTop=body.scrollHeight;return div;}
-function aiChipClick(text){addAiMsg('user',esc(text));hideChips();handleAiQuery(text);}
-function aiSend(){const inp=document.getElementById('aiInput');const val=inp.value.trim();if(!val)return;inp.value='';addAiMsg('user',esc(val));hideChips();handleAiQuery(val);}
+const { api, esc, fmt, toast, loginUrl } = MK;
+let tickets = [], activeId = null, pollTimer = null, lastSig = '';
+const STATUS = { idle: ['Válaszra vár', 'pending'], open: ['Folyamatban', 'blue'], closed: ['Lezárva', ''] };
 
-async function handleAiQuery(q){
-  const lower=q.toLowerCase();
-
-  // 1. Specifikus: toborzás - MINDIG előbb, mint az általános esemény
-  if(lower.includes('toborzás')||lower.includes('toborzas')||lower.includes('toborzas')||lower.includes('felvétel')){
-    addAiMsg('bot','🎮 <strong>Toborzás</strong>: Rendszeres felvételi esemény, ahol új tagokat veszünk fel a Mezőkovácsházi Mérnökségbe. Discord alapú elbeszélgetéssel zajlik. Figyelj az eseménynaptárban a dátumokra!');
-    showSatisfaction();return;
+async function faq() {
+  try {
+    const evs = await api('/events?from=' + Date.now());
+    const now = Date.now();
+    const roads = evs.filter(e => e.type === 'lezaras' && e.start_time <= now);
+    document.getElementById('faqRoads').innerHTML = roads.length
+      ? '<ul style="margin:0;padding-left:1.1em">' + roads.map(r => `<li><b>${esc(r.title)}</b> – ${fmt.time(r.end_time)}-ig${r.description ? '<br>' + esc(r.description) : ''}</li>`).join('') + '</ul>'
+      : 'Jelenleg nincs útlezárás. Szabad az út.';
+    const next = evs.find(e => e.type === 'toborzas');
+    document.getElementById('faqNext').innerHTML = next
+      ? `<b>${esc(next.title)}</b>, ${fmt.wd(next.start_time)} ${fmt.dt(next.start_time)}. <a href="foglalas.html?event=${next.id}">Jelentkezés</a>`
+      : 'Most nincs meghirdetett toborzás. Az újat a Discordon és a főoldalon is bejelentjük.';
+  } catch {
+    document.getElementById('faqRoads').textContent = document.getElementById('faqNext').textContent = 'Most nem érhető el, próbáld később.';
   }
-
-  // 2. Specifikus: oktatás
-  if(lower.includes('oktatás')||lower.includes('oktatas')||lower.includes('tanítas')||lower.includes('tanulás')||lower.includes('képzés')){
-    addAiMsg('bot','📚 <strong>Oktatás</strong>: Belső képzés meglévő tagok számára. Supervisorok hirdetik meg, és foglalással lehet rá jelentkezni ezen az oldalon. Az oktatáson részt vevők előnyt szereznek a szakmai fejlődésben.');
-    showSatisfaction();return;
-  }
-
-  // 3. Specifikus: útlezárás / zárás
-  if(lower.includes('útlezárás')||lower.includes('utlezaras')||lower.includes('útinfo')||lower.includes('utinfo')||lower.includes('zárva')||lower.includes('lezárt')){
-    const loading=addAiMsg('bot','⏳ Lekérem az aktív útlezárásokat...');
-    try{
-      const res=await fetch(WORKER_URL+'/events');
-      const events=await res.json();
-      const now=Date.now();
-      const active=events.filter(e=>e.type==='lezaras'&&e.start_time<=now&&e.end_time>=now);
-      if(!active.length){loading.innerHTML='✅ Jelenleg nincs aktív útlezárás.'}
-      else{
-        let html='🚧 <strong>Aktív útlezárások:</strong><br><br>';
-        active.forEach(e=>{
-          const end=new Date(e.end_time).toLocaleString('hu-HU',{timeZone:'Europe/Budapest',hour:'2-digit',minute:'2-digit'});
-          html+=`• <strong>${esc(e.title)}</strong> – ${esc(e.description||'')} (vége: ${end})<br>`;
-        });
-        loading.innerHTML=html;
-      }
-    }catch(err){loading.innerHTML='⚠️ Nem sikerült betölteni az útlezárásokat.';}
-    showSatisfaction();return;
-  }
-
-  // 4. Specifikus: hogyan jelentkezzek / foglalás
-  if(lower.includes('jelentkez')||lower.includes('hogyan')||lower.includes('foglal')){
-    addAiMsg('bot','✅ Jelentkezni úgy tudsz:<br><br>1. Lépj be Discord fiókoddal a főoldalon.<br>2. Válaszd ki az eseményt a <strong>Mai események</strong> listából.<br>3. Kattints a <strong>Jelentkezem</strong> gombra.');
-    showSatisfaction();return;
-  }
-
-  // 5. Általános: közelgő események listája
-  if(lower.includes('esemény')||lower.includes('mikor')||lower.includes('program')||lower.includes('közelgő')||lower.includes('lesz')){
-    const loading=addAiMsg('bot','⏳ Betöltöm a közelgő eseményeket...');
-    try{
-      const res=await fetch(WORKER_URL+'/events');
-      const events=await res.json();
-      const now=Date.now();
-      const upcoming=events.filter(e=>e.end_time>now).sort((a,b)=>a.start_time-b.start_time).slice(0,6);
-      if(!upcoming.length){loading.innerHTML='🔴 Jelenleg nincs közelgő esemény meghirdetve.';}
-      else{
-        const typeLabel={toborzas:'🎮 Toborzás',foglalas:'📚 Oktatás',lezaras:'🚧 Útlezárás'};
-        let html='<strong>Közelgő események:</strong><br><br>';
-        upcoming.forEach(e=>{
-          const d=new Date(e.start_time).toLocaleString('hu-HU',{timeZone:'Europe/Budapest',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
-          html+=`${typeLabel[e.type]||'📌'} <strong>${esc(e.title)}</strong> – ${d}<br>`;
-        });
-        loading.innerHTML=html;
-      }
-    }catch(err){loading.innerHTML='⚠️ Nem sikerült betölteni az eseményeket.';}
-    showSatisfaction();return;
-  }
-
-  // 6. Fallback
-  addAiMsg('bot','🤔 Ezt a kérdést nem tudom pontosan megválaszolni. Próbálj egyet a gyors kérdések közül, vagy nyiss ticketet!');
-  showSatisfaction();
 }
 
-function showSatisfaction(){
-  if(aiDone)return;aiDone=true;
-  const body=document.getElementById('aiBody');const box=document.createElement('div');box.className='sat-box';
-  box.innerHTML=`<p>Sikerült megválaszolni a kérdésedet?</p><div class="sat-btns"><button class="sat-btn sat-yes" onclick="satYes()">✅ Igen, köszönöm!</button><button class="sat-btn sat-no" onclick="satNo()">❌ Több segítség kell</button></div>`;
-  body.appendChild(box);body.scrollTop=body.scrollHeight;
-}
-function satYes(){document.querySelector('.sat-box').remove();addAiMsg('bot','🎉 Örülök, hogy segíthettem! Ha még kérdésed van, bármikor írj.');aiDone=false;showChips(QUICK_CHIPS);}
-async function satNo(){
-  document.querySelector('.sat-box').remove();
-  if(!currentUser){
-    addAiMsg('bot','⚠️ Ticket nyitásához kérjük <a href="'+DISCORD_OAUTH_URL+'" style="color:#ef7a14">lépj be Discord fiókoddal</a>, majd gyere vissza.');
+function renderShell() {
+  const box = document.getElementById('tickets');
+  if (!MK.user) {
+    box.innerHTML = `<div class="panel"><h3>Kérdezz a csapattól</h3><p class="muted">Ticketet Discord-belépéssel nyithatsz, így tudjuk, kinek válaszolunk.</p><a class="btn discord" href="${loginUrl()}">Belépés Discorddal</a></div>`;
     return;
   }
-  const lastUserMsg=[...document.querySelectorAll('.ai-msg.user')].pop()?.innerText||'Segítség kérés';
-  addAiMsg('bot','⏳ Ticket létrehozása...');
-  try{
-    const res=await fetch(WORKER_URL+'/ticket/create',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+getToken()},body:JSON.stringify({subject:lastUserMsg.slice(0,100),first_message:lastUserMsg})});
-    const data=await res.json();
-    if(data.ok){addAiMsg('bot','🎫 Ticketedet megnyitottuk! Egy supervisor hamarosan átveszi.<br><br><button onclick="switchTab(\'tickets\');openTicketById(\''+data.id+'\')" style="background:#ef7a14;color:#fff;border:none;padding:8px 16px;border-radius:8px;cursor:pointer;font-weight:700">🎫 Ticket megtekintése</button>');}
-  }catch(e){addAiMsg('bot','⚠️ Nem sikerült ticket létrehozása. Próbáld a Ticketek fülön.');}
-  aiDone=false;
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px">
+      <h3 style="margin:0">${MK.user.isStaff ? 'Összes ticket' : 'Ticketjeim'}</h3>
+      <button class="btn sm" id="newBtn">Új kérdés</button>
+    </div>
+    <div style="display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:16px" id="tgrid">
+      <div class="tlist" id="tlist"></div>
+      <div id="tview"></div>
+    </div>
+    <dialog id="newDlg">
+      <div class="dlg-head"><h3>Új kérdés</h3><button class="close" aria-label="Bezárás" onclick="this.closest('dialog').close()">×</button></div>
+      <form class="dlg-body form" id="newForm">
+        <div class="field"><label for="nSubj">Tárgy</label><input id="nSubj" maxlength="120" placeholder="pl. Nem tudok jelentkezni az oktatásra" required></div>
+        <div class="field"><label for="nMsg">Üzenet</label><textarea id="nMsg" maxlength="1000" required placeholder="Írd le, mi történt, és miben segíthetünk."></textarea></div>
+        <div class="form-actions"><button class="btn">Ticket megnyitása</button></div>
+      </form>
+    </dialog>`;
+  if (innerWidth < 700) document.getElementById('tgrid').style.gridTemplateColumns = '1fr';
+  document.getElementById('newBtn').onclick = () => document.getElementById('newDlg').showModal();
+  document.getElementById('newForm').onsubmit = async e => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button.btn'); btn.disabled = true;
+    try {
+      const r = await api('/ticket/create', { method: 'POST', body: { subject: nSubj.value, first_message: nMsg.value } });
+      document.getElementById('newDlg').close(); e.target.reset();
+      toast('Ticket megnyitva. Hamarosan válaszolunk.');
+      activeId = r.id; await loadList();
+    } catch (err) { toast(err.message, 'err'); }
+    btn.disabled = false;
+  };
 }
-function setupTickets(){
-  const row=document.getElementById('newTicketRow');
-  if(!currentUser){row.innerHTML=`<div class="login-notice" style="padding:10px 0">Tickethez <a href="${DISCORD_OAUTH_URL}">lépj be Discord fiókoddal</a>.</div>`;return;}
-  if(!currentUser.isAdmin&&!currentUser.isSupervisor){row.innerHTML=`<button onclick="openNewTicket()" style="background:#ef7a14;color:#fff;border:none;padding:10px 18px;border-radius:8px;cursor:pointer;font-weight:700;font-size:13px">+ Új ticket nyitása</button>`;}
-}
-async function refreshTickets(){
-  if(!currentUser){document.getElementById('ticketListEl').innerHTML='<div class="empty-note">Bejelentkezés szükséges.</div>';return;}
-  try{
-    const res=await fetch(WORKER_URL+'/ticket/list',{headers:{Authorization:'Bearer '+getToken()}});
-    const tickets=await res.json();
-    const el=document.getElementById('ticketListEl');
-    if(!tickets.length){el.innerHTML='<div class="empty-note">Nincsenek ticketek.</div>';return;}
-    const open=tickets.filter(t=>t.status!=='closed').length;
-    const badge=document.getElementById('ticketBadge');
-    if(open>0){badge.textContent=open;badge.style.display='inline';}else badge.style.display='none';
-    el.innerHTML=tickets.map(t=>{
-      const stMap={idle:'st-idle',open:'st-open',closed:'st-closed'};
-      const stLabel={idle:'⏳ Várakozás',open:'🟢 Nyitva',closed:'⚫ Lezárva'};
-      const d=new Date(t.created_at).toLocaleString('hu-HU',{timeZone:'Europe/Budapest',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
-      return `<div class="ticket-item" onclick="openTicketById('${t.id}')"><h4>${esc(t.subject)} <span class="ticket-status ${stMap[t.status]||''}">${stLabel[t.status]||t.status}</span></h4><p>${esc(t.username)} · ${d}${t.claimed_by_name?' · Kezeli: '+esc(t.claimed_by_name):''}</p></div>`;
-    }).join('');
-  }catch(e){}
-}
-async function openTicketById(id){
-  activeTicketId=id;
-  document.getElementById('ticketListView').style.display='none';
-  document.getElementById('ticketChatView').style.display='flex';
-  switchTab('tickets');
-  await loadTicketChat();
-  if(ticketPollInterval)clearInterval(ticketPollInterval);
-  ticketPollInterval=setInterval(loadTicketChat,4000);
-}
-function openNewTicket(){const subject=prompt('Miben segíthetünk? (röviden)');if(!subject)return;createTicket(subject,'');}
-async function createTicket(subject,firstMsg){
-  try{
-    const res=await fetch(WORKER_URL+'/ticket/create',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+getToken()},body:JSON.stringify({subject,first_message:firstMsg||subject})});
-    const data=await res.json();
-    if(data.ok)openTicketById(data.id);
-  }catch(e){alert('Hiba a ticket létrehozásakor.');}
-}
-async function loadTicketChat(){
-  if(!activeTicketId)return;
-  try{
-    const res=await fetch(WORKER_URL+'/ticket/messages?id='+activeTicketId,{headers:{Authorization:'Bearer '+getToken()}});
-    const data=await res.json();
-    const ticket=data.ticket;const msgs=data.messages||[];
-    document.getElementById('idleBanner').style.display=ticket.status==='idle'?'block':'none';
-    const box=document.getElementById('ticketMsgs');
-    const wasBottom=box.scrollHeight-box.scrollTop-box.clientHeight<60;
-    box.innerHTML=msgs.map(m=>{
-      const cls=m.is_staff?'staff':(m.user_id===currentUser?.id?'user-msg':'staff');
-      const isSystem=m.username==='SYSTEM'||m.message.startsWith('👋 **');
-      const t=new Date(m.created_at).toLocaleTimeString('hu-HU',{hour:'2-digit',minute:'2-digit'});
-      if(isSystem)return `<div class="tmsg system">${esc(m.message)}</div>`;
-      return `<div class="tmsg ${cls}"><div class="tmsg-name">${esc(m.username)} · ${t}</div>${esc(m.message)}</div>`;
-    }).join('');
-    if(wasBottom)box.scrollTop=box.scrollHeight;
-    renderTicketActions(ticket);
-    const inputRow=document.getElementById('ticketInputRow');
-    const canWrite=ticket.status!=='closed'&&(currentUser?.isAdmin||(currentUser?.isSupervisor&&ticket.claimed_by===currentUser.id)||ticket.user_id===currentUser?.id);
-    inputRow.style.display=canWrite?'flex':'none';
-  }catch(e){}
-}
-function renderTicketActions(ticket){
-  const bar=document.getElementById('ticketActionBar');
-  const isStaff=currentUser?.isAdmin||currentUser?.isSupervisor;
-  const isClaimer=ticket.claimed_by===currentUser?.id;
-  const isAdmin=currentUser?.isAdmin;
-  let html=`<button class="btn-back" onclick="backToList()">← Vissza</button>`;
-  if(ticket.status!=='closed'){
-    if(isStaff&&!isClaimer&&ticket.status==='idle')html+=`<button class="btn-claim" onclick="claimTicket('${ticket.id}')">🙋 Átveszem</button>`;
-    if(isAdmin&&isClaimer===false&&ticket.status==='open')html+=`<button class="btn-unclaim" onclick="unclaimTicket('${ticket.id}')">↩ Visszaad (admin)</button>`;
-    if((isStaff&&isClaimer)||isAdmin)html+=`<button class="btn-close" onclick="closeTicket('${ticket.id}')">🔒 Lezárás</button>`;
-    if(!isStaff&&ticket.user_id===currentUser?.id)html+=`<button class="btn-close" onclick="closeTicket('${ticket.id}')">🔒 Lezárás</button>`;
-  }else{
-    html+=`<span style="color:#4a6580;font-size:13px;padding:9px 0">⚫ Lezárva</span>`;
+
+async function loadList() {
+  try { tickets = await api('/ticket/list'); } catch (err) { toast(err.message, 'err'); return; }
+  const list = document.getElementById('tlist');
+  if (!tickets.length) {
+    list.innerHTML = '<div class="empty"><strong>Még nincs ticketed.</strong>Kattints az Új kérdés gombra.</div>';
+    document.getElementById('tview').innerHTML = '';
+    return;
   }
-  bar.innerHTML=html;
+  list.innerHTML = tickets.map(t => {
+    const [lbl, cls] = STATUS[t.status] || STATUS.idle;
+    return `<button class="trow" data-id="${t.id}" aria-current="${t.id === activeId}">
+      <span class="grow"><b>${esc(t.subject)}</b><span class="small muted">${MK.user.isStaff ? esc(t.username) + ' · ' : ''}${fmt.ago(t.last_at || t.created_at)}</span></span>
+      <span class="badge ${cls}">${lbl}</span></button>`;
+  }).join('');
+  if (!activeId || !tickets.some(t => t.id === activeId)) activeId = (tickets.find(t => t.status !== 'closed') || tickets[0]).id;
+  list.querySelector(`[data-id="${activeId}"]`)?.setAttribute('aria-current', 'true');
+  openTicket(activeId);
 }
-async function claimTicket(id){await fetch(WORKER_URL+'/ticket/claim',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+getToken()},body:JSON.stringify({ticket_id:id})});loadTicketChat();}
-async function unclaimTicket(id){await fetch(WORKER_URL+'/ticket/unclaim',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+getToken()},body:JSON.stringify({ticket_id:id})});loadTicketChat();}
-async function closeTicket(id){
-  if(!confirm('Biztosan lezárod a ticketet?'))return;
-  await fetch(WORKER_URL+'/ticket/close',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+getToken()},body:JSON.stringify({ticket_id:id})});
-  if(ticketPollInterval)clearInterval(ticketPollInterval);
-  loadTicketChat();
+
+async function openTicket(id, keepScroll) {
+  activeId = id;
+  document.querySelectorAll('.trow').forEach(b => b.setAttribute('aria-current', b.dataset.id === id));
+  let data;
+  try { data = await api('/ticket/messages?id=' + id); } catch (err) { toast(err.message, 'err'); return; }
+  const t = data.ticket, me = MK.user, staff = me.isStaff;
+  const sig = id + data.messages.length + t.status + t.claimed_by;
+  if (keepScroll && sig === lastSig) return;
+  lastSig = sig;
+  const view = document.getElementById('tview');
+  const prevScroll = view.querySelector('.msgs');
+  const atBottom = !prevScroll || prevScroll.scrollHeight - prevScroll.scrollTop - prevScroll.clientHeight < 40;
+  const draft = view.querySelector('#reply')?.value || '';
+  let actions = '';
+  if (t.status !== 'closed') {
+    if (staff && t.claimed_by !== me.id) actions += `<button class="btn blue sm" data-act="claim">Átveszem</button>`;
+    if (staff && t.claimed_by === me.id) actions += `<button class="btn ghost sm" data-act="unclaim">Visszaadom</button>`;
+    actions += `<button class="btn ghost sm" data-act="close">Lezárás</button>`;
+  }
+  view.innerHTML = `<div class="conv">
+    <div class="conv-head"><div><h3>${esc(t.subject)}</h3><div class="small muted">${esc(t.username)} · ${t.claimed_by_name ? 'kezeli: ' + esc(t.claimed_by_name) : 'még senki nem vette át'}</div></div><div class="form-actions">${actions}</div></div>
+    <div class="msgs">${data.messages.map(m => {
+      if (/^👋 .* átvette a ticketet\.$/.test(m.message)) return `<div class="msg system">${esc(m.message)}</div>`;
+      return `<div class="msg ${m.user_id === me.id ? 'me' : ''} ${m.is_staff ? 'staff' : ''}"><div class="who">${esc(m.username)}${m.is_staff ? ' · csapat' : ''} · ${fmt.time(m.created_at)}</div>${esc(m.message)}</div>`;
+    }).join('')}${t.status === 'closed' ? '<div class="msg system">A ticket lezárult. Ha új kérdésed van, nyiss új ticketet.</div>' : ''}</div>
+    ${t.status !== 'closed' ? `<form class="composer" id="replyForm"><label for="reply" class="visually-hidden">Válasz</label><textarea id="reply" maxlength="1000" placeholder="Írj üzenetet… (Enter: küldés, Shift+Enter: új sor)" required></textarea><button class="btn">Küldés</button></form>` : ''}
+  </div>`;
+  const msgs = view.querySelector('.msgs');
+  if (atBottom || !keepScroll) msgs.scrollTop = msgs.scrollHeight; else msgs.scrollTop = prevScroll.scrollTop;
+  const reply = view.querySelector('#reply');
+  if (reply) {
+    reply.value = draft;
+    if (keepScroll && draft) reply.focus();
+    reply.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); reply.form.requestSubmit(); } });
+    view.querySelector('#replyForm').onsubmit = async e => {
+      e.preventDefault();
+      const txt = reply.value.trim(); if (!txt) return;
+      reply.value = '';
+      try { await api('/ticket/send', { method: 'POST', body: { ticket_id: id, message: txt } }); openTicket(id); }
+      catch (err) { reply.value = txt; toast(err.message, 'err'); }
+    };
+  }
+  view.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
+    if (b.dataset.act === 'close' && !confirm('Lezárod a ticketet? A beszélgetés a Discordra is felkerül.')) return;
+    try { await api('/ticket/' + b.dataset.act, { method: 'POST', body: { ticket_id: id } }); toast({ claim: 'Átvetted a ticketet.', unclaim: 'Visszaadtad a ticketet.', close: 'Ticket lezárva.' }[b.dataset.act]); loadList(); }
+    catch (err) { toast(err.message, 'err'); }
+  });
 }
-async function ticketSend(){
-  const inp=document.getElementById('ticketMsgInput');
-  const msg=inp.value.trim();
-  if(!msg||!activeTicketId)return;
-  inp.value='';
-  await fetch(WORKER_URL+'/ticket/send',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+getToken()},body:JSON.stringify({ticket_id:activeTicketId,message:msg})});
-  loadTicketChat();
-}
-function backToList(){
-  if(ticketPollInterval)clearInterval(ticketPollInterval);
-  activeTicketId=null;
-  document.getElementById('ticketListView').style.display='flex';
-  document.getElementById('ticketChatView').style.display='none';
-  refreshTickets();
-}
-init();
+
+document.addEventListener('click', e => { const r = e.target.closest('.trow'); if (r) openTicket(r.dataset.id); });
+
+MK.ready.then(async () => {
+  faq();
+  renderShell();
+  if (!MK.user) return;
+  const h = new URLSearchParams(location.hash.slice(1)).get('ticket');
+  if (h) activeId = h;
+  await loadList();
+  pollTimer = setInterval(() => { if (activeId && !document.hidden) openTicket(activeId, true); }, 6000);
+});
 </script>
 </body>
 </html>
