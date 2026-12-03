@@ -43,6 +43,7 @@ p { margin: 0 0 1em; }
 .muted { color: var(--aszfalt-2); }
 .small { font-size: .875rem; }
 .wrap { width: min(1120px, 100% - 40px); margin-inline: auto; }
+[hidden] { display: none !important; }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
@@ -186,3 +187,52 @@ dialog .close { background: none; border: 0; font-size: 1.4rem; cursor: pointer;
 @keyframes spin { to { transform: rotate(360deg); } }
 .skeleton { height: 64px; border-radius: var(--radius); background: linear-gradient(90deg, #f0f2f1, #e3e7e5, #f0f2f1); background-size: 200% 100%; animation: sk 1.2s infinite; }
 @keyframes sk { to { background-position: -200% 0; } }
+
+/* ── Széles párbeszédablak: űrlap + élő Discord-előnézet ────────────── */
+dialog.wide { width: min(1160px, 96vw); }
+.compose { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 460px); gap: 24px; align-items: start; }
+.compose > * { min-width: 0; }
+.compose .pv { position: sticky; top: 0; }
+.compose .pv h4 { margin: 0 0 8px; font-size: .9rem; color: var(--aszfalt-2); }
+@media (max-width: 960px) { .compose { grid-template-columns: minmax(0, 1fr); } .compose .pv { position: static; } }
+
+.dc-editor { border: 1.5px solid var(--beton-3); border-radius: var(--radius); background: var(--beton-2); }
+.dc-editor > summary { cursor: pointer; padding: 12px 14px; font-weight: 800; }
+.dc-grid { display: grid; gap: 14px; padding: 4px 14px 16px; }
+.dc-grid .lbl { font-weight: 600; font-size: .9rem; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.sw { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1.5px var(--beton-3); background: var(--c, #fff); cursor: pointer; font: 800 .75rem var(--font); color: var(--aszfalt-2); display: grid; place-items: center; padding: 0; position: relative; }
+.sw[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--aszfalt); }
+.sw.custom { background: conic-gradient(#ef4444, #eab308, #22c55e, #3b82f6, #a855f7, #ef4444); color: #fff; }
+.sw.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; padding: 0; border: 0; }
+.chks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; }
+.chk { display: inline-flex; gap: 6px; align-items: center; font-size: .9rem; font-weight: 400; cursor: pointer; }
+.chk input { width: auto; }
+.dc-fields { display: grid; gap: 8px; margin: 6px 0; }
+.dc-frow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto auto; gap: 8px; align-items: center; }
+@media (max-width: 640px) { .dc-frow { grid-template-columns: minmax(0, 1fr); } }
+
+/* Discord-szerű előnézet (sötét téma) */
+.dc-msg { background: #313338; color: #dbdee1; border-radius: 10px; padding: 14px 16px; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 14px; font: 15px/1.375 'gg sans', 'Noto Sans', 'Segoe UI', system-ui, sans-serif; }
+.dc-av { width: 40px; height: 40px; border-radius: 50%; }
+.dc-name { font-weight: 600; color: #f2f3f5; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dc-app { background: #5865f2; color: #fff; font-size: .62rem; font-weight: 700; padding: 1px 5px; border-radius: 4px; }
+.dc-time { color: #949ba4; font-size: .75rem; font-weight: 400; }
+.dc-content { margin: 2px 0 4px; }
+.dc-mention { background: rgba(88, 101, 242, .3); color: #c9cdfb; border-radius: 3px; padding: 0 2px; font-weight: 500; }
+.dc-embed { margin-top: 4px; background: #2b2d31; border-left: 4px solid #ee7203; border-radius: 4px; padding: 10px 14px 12px 12px; display: grid; gap: 8px; max-width: 520px; overflow-wrap: anywhere; }
+.dc-author { display: flex; align-items: center; gap: 8px; font-size: .85rem; font-weight: 600; color: #f2f3f5; }
+.dc-author img, .dc-foot img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; }
+.dc-title { font-weight: 700; color: #00a8fc; font-size: 1rem; }
+.dc-desc { font-size: .875rem; }
+.dc-desc .h1 { font-size: 1.4rem; font-weight: 700; color: #f2f3f5; } .dc-desc .h2 { font-size: 1.2rem; font-weight: 700; color: #f2f3f5; } .dc-desc .h3 { font-weight: 700; color: #f2f3f5; }
+.dc-desc .sub { font-size: .75rem; color: #949ba4; } .dc-desc .quote { border-left: 4px solid #4e5058; padding-left: 8px; } .dc-desc .br { height: .6em; }
+.dc-desc code, .dc-fv code { background: #1e1f22; padding: 1px 4px; border-radius: 3px; font-size: .85em; }
+.dc-desc a, .dc-fv a { color: #00a8fc; }
+.dc-frow-p { display: grid; gap: 8px 12px; }
+.dc-fn { font-weight: 600; font-size: .8rem; color: #f2f3f5; margin-bottom: 2px; }
+.dc-fv { font-size: .875rem; white-space: pre-line; }
+.dc-img { border-radius: 4px; max-height: 260px; object-fit: cover; width: 100%; }
+.dc-foot { display: flex; align-items: center; gap: 8px; font-size: .75rem; color: #b5bac1; }
+.dc-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.dc-btn { display: inline-flex; align-items: center; gap: 6px; background: #4e5058; color: #fff; padding: 6px 14px; border-radius: 4px; font-size: .875rem; font-weight: 500; }

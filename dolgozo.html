@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dolgozói panel – Mezőkovácsházi Mérnökség</title>
   <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/mk.css?v=3">
-  <script src="assets/js/mk.js?v=3"></script>
+  <link rel="stylesheet" href="assets/css/mk.css?v=4">
+  <script src="assets/js/mk.js?v=4"></script>
+  <script src="assets/js/discord-editor.js?v=4"></script>
   <style>
     .app { display: grid; grid-template-columns: 250px 1fr; min-height: calc(100vh - 64px); }
     .side { background: var(--beton-2); border-right: 1px solid var(--beton-3); padding: 18px 12px 40px; position: sticky; top: 64px; height: calc(100vh - 64px); overflow-y: auto; }
@@ -144,7 +145,10 @@ function fieldHtml(f, val) {
   return `<div class="field"><label for="${id}">${esc(f.label)}${f.req ? ' <span class="req" aria-hidden="true">*</span>' : ''}</label>${input}</div>`;
 }
 
-function formHtml(kind) {
+const hexColor = n => '#' + Number(n).toString(16).padStart(6, '0');
+const myAvatar = () => USER.avatar ? `https://cdn.discordapp.com/avatars/${USER.id}/${USER.avatar}.png?size=64` : null;
+
+function formHtml(kind, extra = '') {
   const d = META.kinds[kind];
   const short = d.fields.filter(f => f.type !== 'textarea');
   const long = d.fields.filter(f => f.type === 'textarea');
@@ -152,19 +156,23 @@ function formHtml(kind) {
     ${short.length ? `<div class="row">${short.map(f => fieldHtml(f)).join('')}</div>` : ''}
     ${long.map(f => fieldHtml(f)).join('')}
     ${d.image ? `<label class="file-drop"><input type="file" name="file" accept="image/*" hidden><span class="ic">📷</span><span class="fname muted">Kép csatolása (nem kötelező, max. 8 MB)</span></label>` : ''}
+    ${extra}
     <div class="form-actions"><button class="btn">${d.group === 'feed' ? 'Közzététel' : d.status ? 'Beküldés' : 'Rögzítés'}</button><span class="small muted">A beküldés a Discordra is kikerül.</span></div>
   </form>`;
 }
 
-function bindForm(form, onDone) {
+function bindForm(form, onDone, editor) {
   const fileIn = form.querySelector('input[type=file]');
   if (fileIn) fileIn.onchange = () => {
     const f = fileIn.files[0], drop = form.querySelector('.file-drop');
     drop.querySelector('img')?.remove();
-    if (!f) { drop.querySelector('.fname').textContent = 'Kép csatolása (nem kötelező, max. 8 MB)'; return; }
+    form.dataset.fileUrl = '';
+    if (!drop.querySelector('.ic')) drop.insertAdjacentHTML('afterbegin', '<span class="ic">📷</span>');
+    if (!f) { drop.querySelector('.fname').textContent = 'Kép csatolása (nem kötelező, max. 8 MB)'; editor?.refresh(); return; }
     if (f.size > 8 * 1024 * 1024) { toast('A kép legfeljebb 8 MB lehet.', 'err'); fileIn.value = ''; return; }
     drop.querySelector('.fname').textContent = f.name;
-    const img = document.createElement('img'); img.src = URL.createObjectURL(f); drop.querySelector('.ic').replaceWith(img);
+    const img = document.createElement('img'); img.src = form.dataset.fileUrl = URL.createObjectURL(f); drop.querySelector('.ic').replaceWith(img);
+    editor?.refresh();
   };
   form.onsubmit = async e => {
     e.preventDefault();
@@ -176,11 +184,13 @@ function bindForm(form, onDone) {
     btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Küldés…';
     try {
       const file = fileIn?.files[0];
+      const opts = editor ? editor.getOpts() : undefined;
       let res;
       if (file) {
         const fd = new FormData(); fd.append('kind', kind); fd.append('fields', JSON.stringify(fields)); fd.append('file', file);
+        if (opts) fd.append('opts', JSON.stringify(opts));
         res = await api('/posts', { method: 'POST', form: fd });
-      } else res = await api('/posts', { method: 'POST', body: { kind, fields } });
+      } else res = await api('/posts', { method: 'POST', body: { kind, fields, opts } });
       toast(res.discord ? `${d.label}: elmentve, és kikerült a Discordra.` : `${d.label}: elmentve. (A Discord most nem érhető el.)`);
       form.reset();
       d.fields.forEach(f => { if (f.default) form.elements[f.k].value = f.default === 'now' ? localNow() : localNow().slice(0, 10); });
@@ -242,11 +252,21 @@ function bindPostActions(container, posts, reload) {
     }
     if (act === 'edit') {
       const d = META.kinds[p.kind];
-      openDialog('Szerkesztés', `<form class="form" id="editForm">${d.fields.filter(f => f.k === 'title' || f.k === 'body').map(f => fieldHtml(f, f.k === 'title' ? p.title : p.body)).join('')}<div class="form-actions"><button class="btn">Mentés</button></div></form>`);
-      document.getElementById('editForm').onsubmit = async ev => {
+      const rich = d.group === 'feed' && USER.isStaff;
+      const ctx = { mode: 'post', banners: META.banners, defaultHead: `${d.icon}  ${d.label}`, opts: p.opts || {}, editing: true };
+      const inner = `<form class="form" id="editForm">${d.fields.filter(f => f.k === 'title' || f.k === 'body').map(f => fieldHtml(f, f.k === 'title' ? p.title : p.body)).join('')}${rich ? MKEmbed.html(ctx) : ''}<div class="form-actions"><button class="btn">Mentés</button>${rich ? '<span class="small muted">A Discord-üzenet is frissül.</span>' : ''}</div></form>`;
+      openDialog('Szerkesztés', rich ? `<div class="compose"><div>${inner}</div><div class="pv"><h4>Így fog kinézni a Discordon</h4><div id="pv"></div></div></div>` : inner, rich);
+      const form = document.getElementById('editForm');
+      const editor = rich ? MKEmbed.bind(form, document.getElementById('pv'), ctx, () => ({
+        title: form.elements.title.value, body: form.elements.body?.value, head: ctx.defaultHead, color: hexColor(d.color),
+        username: p.username, avatar: p.user_id === USER.id ? myAvatar() : null, fileUrl: p.image_url || null,
+      })) : null;
+      form.onsubmit = async ev => {
         ev.preventDefault();
         const f = ev.target.elements;
-        try { await api('/posts/update', { method: 'POST', body: { id, fields: { title: f.title.value, body: f.body?.value } } }); dlg.close(); toast('Mentve. A Discord üzenet is frissült.'); reload(); }
+        const body = { id, fields: { title: f.title.value, body: f.body?.value } };
+        if (editor) body.opts = editor.getOpts();
+        try { await api('/posts/update', { method: 'POST', body }); dlg.close(); toast('Mentve. A Discord üzenet is frissült.'); reload(); }
         catch (err) { toast(err.message, 'err'); }
       };
     }
@@ -268,9 +288,10 @@ function bindPostActions(container, posts, reload) {
   };
 }
 
-function openDialog(title, html) {
+function openDialog(title, html, wide = false) {
   document.getElementById('dlgTitle').textContent = title;
   document.getElementById('dlgBody').innerHTML = html;
+  dlg.classList.toggle('wide', wide);
   dlg.showModal();
   dlg.querySelector('input,textarea,select')?.focus();
 }
@@ -307,8 +328,15 @@ async function pageKind(main, kind) {
   const form = main.querySelector('form[data-kind]');
   if (form) bindForm(form, load);
   document.getElementById('newPost')?.addEventListener('click', () => {
-    openDialog('Új ' + d.label.toLowerCase(), formHtml(kind));
-    bindForm(dlg.querySelector('form'), () => { dlg.close(); load(); });
+    const ctx = { mode: 'post', banners: META.banners, defaultHead: `${d.icon}  ${d.label}`, opts: {} };
+    openDialog('Új ' + d.label.toLowerCase(),
+      `<div class="compose"><div>${formHtml(kind, MKEmbed.html(ctx))}</div><div class="pv"><h4>Így fog kinézni a Discordon</h4><div id="pv"></div></div></div>`, true);
+    const form = dlg.querySelector('form');
+    const editor = MKEmbed.bind(form, document.getElementById('pv'), ctx, () => ({
+      title: form.elements.title.value, body: form.elements.body.value, head: ctx.defaultHead, color: hexColor(d.color),
+      username: USER.username, avatar: myAvatar(), fileUrl: form.dataset.fileUrl || null,
+    }));
+    bindForm(form, () => { dlg.close(); load(); }, editor);
   });
   document.getElementById('onlyMine')?.addEventListener('change', load);
   document.getElementById('stFilter')?.addEventListener('change', load);
@@ -389,15 +417,30 @@ async function pageEvents(main) {
       <div class="field"><label for="evEnd">Vége <span class="req">*</span></label><input id="evEnd" type="datetime-local" required value="${ev.end_time ? toLocal(ev.end_time) : toLocal(Date.now() + 2 * 3600e3)}"></div>
       <div class="field" id="slotsField"><label for="evSlots">Max. létszám (0 = korlátlan)</label><input id="evSlots" type="number" min="0" value="${ev.max_slots ?? 0}"></div>
     </div>
-    <div class="form-actions"><button class="btn">${ev.id ? 'Mentés' : 'Meghirdetés'}</button></div></form>`;
+    ${MKEmbed.html({ mode: 'event', type: ev.type || types[0][0], banners: META.banners, opts: ev.opts || {}, editing: !!ev.id, defaultHead: 'az esemény típusa szerint' })}
+    <div class="form-actions"><button class="btn">${ev.id ? 'Mentés' : 'Meghirdetés'}</button>${ev.id ? '<span class="small muted">A Discord-üzenet is frissül.</span>' : ''}</div></form>`;
+  const evDialog = (title, ev) => {
+    openDialog(title, `<div class="compose"><div>${evForm(ev)}</div><div class="pv"><h4>Így fog kinézni a Discordon</h4><div id="pv"></div></div></div>`, true);
+    bindEvForm(ev);
+  };
   function bindEvForm(ev) {
     const f = document.getElementById('evForm');
     const typeSel = document.getElementById('evType');
     const syncSlots = () => { document.getElementById('slotsField').hidden = (typeSel?.value || ev?.type) === 'lezaras'; };
     typeSel?.addEventListener('change', syncSlots); syncSlots();
+    const curType = () => typeSel?.value || ev?.type;
+    const editor = MKEmbed.bind(f, document.getElementById('pv'), { mode: 'event', type: curType(), opts: ev?.opts || {} }, () => {
+      const t = META.eventTypes[curType()];
+      return {
+        type: curType(), title: evTitle.value, body: evDesc.value,
+        start: evStart.value ? new Date(evStart.value).getTime() : null, end: evEnd.value ? new Date(evEnd.value).getTime() : null,
+        host: ev?.creator_name || USER.username, max: Number(evSlots.value) || 0, booked: ev?.booked || 0,
+        head: MKEmbed.EVENT_HEAD[curType()], color: hexColor(t.color), defaultImg: t.img,
+      };
+    });
     f.onsubmit = async e => {
       e.preventDefault();
-      const body = { title: evTitle.value, description: evDesc.value, start_time: new Date(evStart.value).getTime(), end_time: new Date(evEnd.value).getTime(), max_slots: Number(evSlots.value) || 0 };
+      const body = { title: evTitle.value, description: evDesc.value, start_time: new Date(evStart.value).getTime(), end_time: new Date(evEnd.value).getTime(), max_slots: Number(evSlots.value) || 0, opts: editor.getOpts() };
       try {
         if (ev?.id) await api('/event/update', { method: 'POST', body: { ...body, event_id: ev.id } });
         else await api('/event/create', { method: 'POST', body: { ...body, type: typeSel.value } });
@@ -420,11 +463,11 @@ async function pageEvents(main) {
           <span class="small muted">Meghirdette: ${esc(e.creator_name || '–')}</span></div></div></details>`;
     }).join('') : '<div class="empty"><strong>Nincs meghirdetett esemény.</strong>Hirdess meg egyet az Új esemény gombbal.</div>';
   }
-  document.getElementById('newEv').onclick = () => { openDialog('Új esemény', evForm()); bindEvForm(); };
+  document.getElementById('newEv').onclick = () => evDialog('Új esemény');
   list.onclick = async e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const ev = evs.find(x => x.id === b.closest('.item').dataset.id);
-    if (b.dataset.act === 'edit') { openDialog('Esemény szerkesztése', evForm(ev)); bindEvForm(ev); }
+    if (b.dataset.act === 'edit') evDialog('Esemény szerkesztése', ev);
     if (b.dataset.act === 'delete') {
       if (!confirm(`Törlöd: ${ev.title}? A jelentkezések és a Discord üzenet is törlődnek.`)) return;
       try { await api('/event/delete', { method: 'POST', body: { event_id: ev.id } }); toast('Esemény törölve.'); load(); } catch (err) { toast(err.message, 'err'); }
