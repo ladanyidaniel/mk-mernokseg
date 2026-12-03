@@ -411,8 +411,10 @@ async function handleLogin(req, env) {
 async function handleCallback(req, env, ctx) {
   const url = new URL(req.url);
   const site = siteUrl(env);
-  const back = (next, extra) => {
-    const r = new Response(null, { status: 302, headers: { Location: `${site}${next}${extra}` } });
+  const back = (next, param) => {
+    // ha a visszatérési címben már van #, a paramétert & jellel fűzzük hozzá
+    const loc = `${site}${next}${next.includes('#') ? '&' : '#'}${param}`;
+    const r = new Response(null, { status: 302, headers: { Location: loc } });
     r.headers.append('Set-Cookie', 'mk_oauth=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax');
     return r;
   };
@@ -420,9 +422,9 @@ async function handleCallback(req, env, ctx) {
   let saved = {};
   try { saved = JSON.parse(cookie(req, 'mk_oauth') || '{}'); } catch {}
   const next = safeNext(saved.next);
-  if (url.searchParams.get('error')) return back(next, '#login_error=megszakitva');
+  if (url.searchParams.get('error')) return back(next, 'login_error=megszakitva');
   const code = url.searchParams.get('code');
-  if (!code || !saved.state || saved.state !== url.searchParams.get('state')) return back('/', '#login_error=lejart');
+  if (!code || !saved.state || saved.state !== url.searchParams.get('state')) return back('/', 'login_error=lejart');
 
   const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
     method: 'POST',
@@ -435,10 +437,10 @@ async function handleCallback(req, env, ctx) {
       redirect_uri: `${url.origin}/callback`,
     }),
   });
-  if (!tokenRes.ok) return back(next, '#login_error=discord');
+  if (!tokenRes.ok) return back(next, 'login_error=discord');
   const { access_token } = await tokenRes.json();
   const userRes = await fetch('https://discord.com/api/users/@me', { headers: { Authorization: `Bearer ${access_token}` } });
-  if (!userRes.ok) return back(next, '#login_error=discord');
+  if (!userRes.ok) return back(next, 'login_error=discord');
   const d = await userRes.json();
 
   const admins = (env.ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
@@ -458,7 +460,7 @@ async function handleCallback(req, env, ctx) {
   logToDiscord(ctx, env, '🔑 Belépés', `**${d.username}** bejelentkezett.`, 0x5865f2);
 
   const token = await signToken({ id: d.id, username: d.username, avatar: d.avatar || null, exp: now + 7 * 864e5 }, env.JWT_SECRET);
-  return back(next, `#token=${token}`);
+  return back(next, `token=${token}`);
 }
 
 async function handleMe(req, env) {
