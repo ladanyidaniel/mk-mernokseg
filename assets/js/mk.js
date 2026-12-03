@@ -7,15 +7,19 @@
   const API = (localStorage.getItem('mk_api') || DEFAULT_API).replace(/\/$/, '');
   const BASE = location.pathname.replace(/[^/]*$/, ''); // pl. /mk-mernokseg/
 
-  // ── Token: a belépés után a worker #token=… formában adja vissza ──
-  const hash = new URLSearchParams(location.hash.slice(1));
-  if (hash.get('token')) {
-    localStorage.setItem('mk_token', hash.get('token'));
-    hash.delete('token');
-    const rest = hash.toString();
-    history.replaceState(null, '', location.pathname + location.search + (rest ? '#' + rest : ''));
+  // ── Token: a belépés után a worker a cím végére teszi (#token=… vagy #oldal&token=…)
+  function takeParam(name) {
+    const re = new RegExp('([#&])' + name + '=([^&#]*)');
+    const m = location.hash.match(re);
+    if (!m) return null;
+    let rest = location.hash.replace(re, '$1').replace(/[#&]+$/, '').replace(/#&/, '#').replace(/&&/, '&');
+    rest = rest.replace(/^#(.*)#$/, '#$1');
+    history.replaceState(null, '', location.pathname + location.search + (rest.length > 1 ? rest : ''));
+    return decodeURIComponent(m[2]);
   }
-  const loginError = hash.get('login_error');
+  const newToken = takeParam('token');
+  if (newToken) localStorage.setItem('mk_token', newToken);
+  const loginError = takeParam('login_error');
 
   const token = () => localStorage.getItem('mk_token');
 
@@ -159,7 +163,6 @@
     if (loginError) {
       const msgs = { megszakitva: 'A belépést megszakítottad.', lejart: 'A belépési link lejárt, kattints újra a Belépés gombra.', discord: 'A Discord nem engedte a belépést, próbáld újra.' };
       toast(msgs[loginError] || 'A belépés nem sikerült.', 'err');
-      history.replaceState(null, '', location.pathname + location.search);
     }
     return MK.user;
   })();

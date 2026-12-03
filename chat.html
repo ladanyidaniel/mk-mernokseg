@@ -5,33 +5,50 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Segítség – Mezőkovácsházi Mérnökség</title>
   <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/mk.css">
-  <script src="assets/js/mk.js"></script>
+  <link rel="stylesheet" href="assets/css/mk.css?v=3">
+  <script src="assets/js/mk.js?v=3"></script>
   <style>
     .page { padding: 44px 0; }
-    .grid { display: grid; grid-template-columns: 360px 1fr; gap: 24px; align-items: start; }
-    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    /* Belépve: ticketek balra (fő tartalom), GYIK jobbra; keskenyen egymás alatt */
+    .grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; align-items: start; }
+    .grid > * { min-width: 0; }
+    .grid.guest { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    @media (max-width: 1000px) { .grid, .grid.guest { grid-template-columns: minmax(0, 1fr); } }
     .faq { display: grid; gap: 8px; }
     .faq details { background: #fff; border: 1px solid var(--beton-3); border-radius: 8px; }
     .faq summary { cursor: pointer; padding: 12px 14px; font-weight: 700; }
     .faq details > div { padding: 0 14px 14px; color: var(--aszfalt-2); font-size: .95rem; }
-    .tlist { display: grid; gap: 8px; align-content: start; }
-    .trow { display: flex; gap: 12px; align-items: center; text-align: left; width: 100%; background: #fff; border: 1.5px solid var(--beton-3); border-radius: 8px; padding: 12px 14px; cursor: pointer; font: inherit; color: inherit; }
+
+    #tickets { container-type: inline-size; }
+    .desk { display: grid; grid-template-columns: minmax(0, 270px) minmax(0, 1fr); gap: 16px; align-items: start; }
+    .desk > * { min-width: 0; }
+    .tlist { display: grid; gap: 8px; align-content: start; max-height: min(640px, 75vh); overflow-y: auto; padding: 2px; }
+    .trow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; width: 100%; background: #fff; border: 1.5px solid var(--beton-3); border-radius: 8px; padding: 11px 13px; cursor: pointer; font: inherit; color: inherit; }
     .trow:hover { border-color: var(--aszfalt-2); }
     .trow[aria-current="true"] { border-color: var(--tabla); box-shadow: 0 0 0 3px rgba(28,79,147,.12); }
-    .trow .grow { flex: 1; min-width: 0; }
     .trow b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .trow .sub { display: block; font-size: .82rem; color: var(--aszfalt-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .conv { display: flex; flex-direction: column; height: min(640px, 75vh); background: #fff; border: 1px solid var(--beton-3); border-radius: var(--radius); overflow: hidden; }
-    .conv-head { padding: 14px 18px; border-bottom: 1px solid var(--beton); display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-    .conv-head h3 { margin: 0; }
-    .msgs { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 10px; background: var(--beton-2); }
-    .msg { max-width: 75%; padding: 10px 14px; border-radius: 12px; background: #fff; border: 1px solid var(--beton-3); white-space: pre-wrap; }
+    .conv-head { padding: 12px 16px; border-bottom: 1px solid var(--beton); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .conv-head .ttl { flex: 1 1 220px; min-width: 0; }
+    .conv-head h3 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+    .conv-head .back { display: none; }
+    .msgs { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; background: var(--beton-2); }
+    .msg { max-width: min(78%, 560px); padding: 9px 13px; border-radius: 12px; background: #fff; border: 1px solid var(--beton-3); white-space: pre-wrap; overflow-wrap: anywhere; }
     .msg.me { align-self: flex-end; background: var(--tabla); color: #fff; border-color: var(--tabla); }
     .msg.staff:not(.me) { border-left: 4px solid var(--kozut); }
-    .msg .who { font-size: .78rem; font-weight: 800; opacity: .75; margin-bottom: 2px; }
-    .msg.system { align-self: center; background: none; border: 0; font-size: .85rem; color: var(--aszfalt-2); }
-    .composer { display: flex; gap: 10px; padding: 12px; border-top: 1px solid var(--beton); }
+    .msg .who { font-size: .76rem; font-weight: 800; opacity: .75; margin-bottom: 2px; }
+    .msg.system { align-self: center; background: none; border: 0; font-size: .85rem; color: var(--aszfalt-2); text-align: center; }
+    .composer { display: flex; gap: 10px; padding: 10px; border-top: 1px solid var(--beton); }
     .composer textarea { min-height: 46px; height: 46px; }
+    /* Keskeny: vagy a lista, vagy a beszélgetés látszik */
+    @container (max-width: 640px) {
+      .desk { grid-template-columns: minmax(0, 1fr); }
+      .desk.viewing .tlist { display: none; }
+      .desk:not(.viewing) #tview { display: none; }
+      .conv-head .back { display: inline-flex; }
+      .msg { max-width: 88%; }
+    }
   </style>
 </head>
 <body data-page="chat">
@@ -40,7 +57,8 @@
   <div class="wrap">
     <h1 style="font-size:clamp(2rem,4vw,2.6rem)">Segítség</h1>
     <p class="muted" style="max-width:60ch">Nézd meg a gyakori kérdéseket. Ha nem találod a választ, nyiss egy ticketet, és egy supervisor válaszol neked.</p>
-    <div class="grid">
+    <div class="grid" id="grid">
+      <section id="tickets"></section>
       <aside>
         <h3>Gyakori kérdések</h3>
         <div class="faq">
@@ -51,14 +69,13 @@
           <details><summary>Lemondhatom a jelentkezésemet?</summary><div>Igen. Az esemény sorában vagy az esemény oldalán kattints a <b>Lemondom</b> gombra.</div></details>
         </div>
       </aside>
-      <section id="tickets"></section>
     </div>
   </div>
 </main>
 <footer id="footer"></footer>
 <script>
 const { api, esc, fmt, toast, loginUrl } = MK;
-let tickets = [], activeId = null, pollTimer = null, lastSig = '';
+let tickets = [], activeId = null, pollTimer = null, lastSig = '', openFromLink = false;
 const STATUS = { idle: ['Válaszra vár', 'pending'], open: ['Folyamatban', 'blue'], closed: ['Lezárva', ''] };
 
 async function faq() {
@@ -89,7 +106,7 @@ function renderShell() {
       <h3 style="margin:0">${MK.user.isStaff ? 'Összes ticket' : 'Ticketjeim'}</h3>
       <button class="btn sm" id="newBtn">Új kérdés</button>
     </div>
-    <div style="display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:16px" id="tgrid">
+    <div class="desk" id="desk">
       <div class="tlist" id="tlist"></div>
       <div id="tview"></div>
     </div>
@@ -101,7 +118,6 @@ function renderShell() {
         <div class="form-actions"><button class="btn">Ticket megnyitása</button></div>
       </form>
     </dialog>`;
-  if (innerWidth < 700) document.getElementById('tgrid').style.gridTemplateColumns = '1fr';
   document.getElementById('newBtn').onclick = () => document.getElementById('newDlg').showModal();
   document.getElementById('newForm').onsubmit = async e => {
     e.preventDefault();
@@ -110,7 +126,7 @@ function renderShell() {
       const r = await api('/ticket/create', { method: 'POST', body: { subject: nSubj.value, first_message: nMsg.value } });
       document.getElementById('newDlg').close(); e.target.reset();
       toast('Ticket megnyitva. Hamarosan válaszolunk.');
-      activeId = r.id; await loadList();
+      activeId = r.id; openFromLink = true; await loadList();
     } catch (err) { toast(err.message, 'err'); }
     btn.disabled = false;
   };
@@ -127,16 +143,19 @@ async function loadList() {
   list.innerHTML = tickets.map(t => {
     const [lbl, cls] = STATUS[t.status] || STATUS.idle;
     return `<button class="trow" data-id="${t.id}" aria-current="${t.id === activeId}">
-      <span class="grow"><b>${esc(t.subject)}</b><span class="small muted">${MK.user.isStaff ? esc(t.username) + ' · ' : ''}${fmt.ago(t.last_at || t.created_at)}</span></span>
+      <span style="min-width:0"><b title="${esc(t.subject)}">${esc(t.subject)}</b><span class="sub">${MK.user.isStaff ? esc(t.username) + ', ' : ''}${fmt.ago(t.last_at || t.created_at)}</span></span>
       <span class="badge ${cls}">${lbl}</span></button>`;
   }).join('');
   if (!activeId || !tickets.some(t => t.id === activeId)) activeId = (tickets.find(t => t.status !== 'closed') || tickets[0]).id;
   list.querySelector(`[data-id="${activeId}"]`)?.setAttribute('aria-current', 'true');
-  openTicket(activeId);
+  lastSig = '';
+  openTicket(activeId, false, openFromLink);
+  openFromLink = false;
 }
 
-async function openTicket(id, keepScroll) {
+async function openTicket(id, keepScroll, show) {
   activeId = id;
+  if (show) document.getElementById('desk')?.classList.add('viewing');
   document.querySelectorAll('.trow').forEach(b => b.setAttribute('aria-current', b.dataset.id === id));
   let data;
   try { data = await api('/ticket/messages?id=' + id); } catch (err) { toast(err.message, 'err'); return; }
@@ -155,10 +174,10 @@ async function openTicket(id, keepScroll) {
     actions += `<button class="btn ghost sm" data-act="close">Lezárás</button>`;
   }
   view.innerHTML = `<div class="conv">
-    <div class="conv-head"><div><h3>${esc(t.subject)}</h3><div class="small muted">${esc(t.username)} · ${t.claimed_by_name ? 'kezeli: ' + esc(t.claimed_by_name) : 'még senki nem vette át'}</div></div><div class="form-actions">${actions}</div></div>
+    <div class="conv-head"><button class="btn ghost sm back" data-back>← Ticketek</button><div class="ttl"><h3>${esc(t.subject)}</h3><div class="small muted">${esc(t.username)}, ${t.claimed_by_name ? 'kezeli: ' + esc(t.claimed_by_name) : 'még senki nem vette át'}</div></div><div class="form-actions">${actions}</div></div>
     <div class="msgs">${data.messages.map(m => {
       if (/^👋 .* átvette a ticketet\.$/.test(m.message)) return `<div class="msg system">${esc(m.message)}</div>`;
-      return `<div class="msg ${m.user_id === me.id ? 'me' : ''} ${m.is_staff ? 'staff' : ''}"><div class="who">${esc(m.username)}${m.is_staff ? ' · csapat' : ''} · ${fmt.time(m.created_at)}</div>${esc(m.message)}</div>`;
+      return `<div class="msg ${m.user_id === me.id ? 'me' : ''} ${m.is_staff ? 'staff' : ''}"><div class="who">${esc(m.username)}${m.is_staff ? ' (csapat)' : ''}, ${fmt.dt(m.created_at)}</div>${esc(m.message)}</div>`;
     }).join('')}${t.status === 'closed' ? '<div class="msg system">A ticket lezárult. Ha új kérdésed van, nyiss új ticketet.</div>' : ''}</div>
     ${t.status !== 'closed' ? `<form class="composer" id="replyForm"><label for="reply" class="visually-hidden">Válasz</label><textarea id="reply" maxlength="1000" placeholder="Írj üzenetet… (Enter: küldés, Shift+Enter: új sor)" required></textarea><button class="btn">Küldés</button></form>` : ''}
   </div>`;
@@ -184,14 +203,18 @@ async function openTicket(id, keepScroll) {
   });
 }
 
-document.addEventListener('click', e => { const r = e.target.closest('.trow'); if (r) openTicket(r.dataset.id); });
+document.addEventListener('click', e => {
+  const r = e.target.closest('.trow');
+  if (r) { lastSig = ''; openTicket(r.dataset.id, false, true); }
+  if (e.target.closest('[data-back]')) document.getElementById('desk').classList.remove('viewing');
+});
 
 MK.ready.then(async () => {
   faq();
   renderShell();
-  if (!MK.user) return;
+  if (!MK.user) { document.getElementById('grid').classList.add('guest'); return; }
   const h = new URLSearchParams(location.hash.slice(1)).get('ticket');
-  if (h) activeId = h;
+  if (h) { activeId = h; openFromLink = true; }
   await loadList();
   pollTimer = setInterval(() => { if (activeId && !document.hidden) openTicket(activeId, true); }, 6000);
 });
