@@ -120,5 +120,52 @@ await call(null, 'GET', '/login?next=/foglalas.html?event=1', null, 302);
 await call(null, 'GET', '/callback?code=x&state=y', null, 302);
 await call(null, 'GET', '/nincs', null, 404);
 
+// ── Discord-megjelenés beállításai ──
+import fs from 'node:fs';
+const LOG = process.env.MOCK_LOG || '/tmp/mock-discord.jsonl';
+const lastTo = (tok, method = 'POST') => fs.readFileSync(LOG, 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(r => r.url.includes(tok) && r.method === method).pop();
+const check = (cond, label, extra) => { if (cond) pass++; else { failn++; console.log('✗', label, extra ? JSON.stringify(extra).slice(0, 400) : ''); } };
+const opts = { color: '#ff0000', image: 'eligazitas', ping: 'everyone', fields: [{ name: 'Gyülekező', value: 'Telep, 8:00', inline: true }], button: { label: 'Részletek', url: 'https://example.com/x' }, hideAuthor: true, location: 'Mezőkovácsháza, telep' };
+const bj = await call('sv', 'POST', '/posts', { kind: 'bejelentes', fields: { title: 'Testreszabott', body: '**Fontos** infó' }, opts });
+let m = lastTo('tok_bejelentesek');
+let e = m?.json?.embeds?.[0];
+check(m?.json?.content === '@everyone' && m.json.allowed_mentions?.parse?.includes('everyone'), 'ping @everyone', m?.json);
+check(e?.color === 0xff0000, 'egyedi szín', e);
+check(e?.image?.url?.endsWith('/assets/img/eligazitas.jpg'), 'banner kép', e?.image);
+check(e?.fields?.some(f => f.name === 'Gyülekező') && e.fields.some(f => f.name === '📍 Helyszín'), 'saját mező + helyszín', e?.fields);
+check(e?.footer?.text?.startsWith('Mezőkovácsházi Mérnökség'), 'szerző elrejtve', e?.footer);
+check(m?.url.includes('with_components=true') && m.json.components?.[0]?.components?.[0]?.label === 'Részletek', 'saját gomb', m?.json?.components);
+await call('sv', 'POST', '/posts', { kind: 'hir', fields: { title: 'x', body: 'y' }, opts: { button: { label: 'Rossz', url: 'javascript:alert(1)' } } }, 400);
+await call('sv', 'POST', '/posts', { kind: 'hir', fields: { title: 'x', body: 'y' }, opts: { image: 'url', imageUrl: 'http://nem-https.hu/a.png' } }, 400);
+// dolgozó nem állíthat megjelenést
+await call('w', 'POST', '/posts', { kind: 'szolgalati', fields: { kezdete: '2026-12-03T08:00', vege: '2026-12-03T09:00', body: 'x' }, opts: { ping: 'everyone' } });
+m = lastTo('tok_szolgalati');
+check(!m?.json?.content, 'dolgozó nem pingelhet', m?.json);
+// szerkesztés: kép le, gomb le, idő elrejtve
+const listed = (await call('sv', 'GET', '/posts?kind=bejelentes')).find(p => p.id === bj.id);
+check(listed?.opts?.button?.label === 'Részletek' && !('_opts' in listed.data), 'opts visszaolvasva', listed);
+await call('sv', 'POST', '/posts/update', { id: bj.id, fields: { title: 'Testreszabott v2', body: 'Új' }, opts: { image: 'none', hideTime: true, color: '#00ff00' } });
+m = lastTo('tok_bejelentesek', 'PATCH');
+e = m?.json?.embeds?.[0];
+check(e && !e.image && !e.timestamp && e.color === 0x00ff00 && Array.isArray(m.json.components) && m.json.components.length === 0, 'szerkesztés: kép/gomb/idő le', m?.json);
+// esemény beállításokkal
+const evo = await call('sv', 'POST', '/event/create', { type: 'foglalas', title: 'Testreszabott oktatás', start_time: Date.now() + 864e5, end_time: Date.now() + 90000e3, max_slots: 5,
+  opts: { hideSlots: true, hideHost: true, hideButton: true, location: 'Telep', ping: 'here', image: 'none', button: { label: 'Térkép', url: 'https://example.com/map' } } });
+m = lastTo('tok_oktatas');
+e = m?.json?.embeds?.[0];
+check(m?.json?.content === '@here', 'esemény ping @here', m?.json?.content);
+check(e && !e.image && !e.fields.some(f => f.name.includes('Létszám') || f.name.includes('Oktató')) && e.fields[0]?.name === '📍 Helyszín', 'esemény elrejtések + helyszín', e?.fields);
+check(m?.json?.components?.[0]?.components?.length === 1 && m.json.components[0].components[0].label === 'Térkép', 'esemény: jelentkezés gomb le, saját gomb fent', m?.json?.components);
+const evGet = await call(null, 'GET', `/event?id=${evo.id}`);
+check(evGet.opts?.location === 'Telep' && evGet.location === 'Telep', 'esemény opts visszaolvasva', evGet);
+await call('sv', 'POST', '/event/update', { event_id: evo.id, opts: { hideRelative: true } });
+m = lastTo('tok_oktatas', 'PATCH');
+e = m?.json?.embeds?.[0];
+check(e?.fields?.some(f => f.name.includes('Létszám')) && e.image && m.json.components?.[0]?.components?.[0]?.label === 'Jelentkezem' && !e.fields[0].value.includes(':R>'), 'esemény szerkesztés: visszakapcsolás', m?.json);
+await call('sv', 'POST', '/event/book', { event_id: evo.id });
+m = lastTo('tok_oktatas', 'PATCH');
+check(m && !('components' in m.json), 'jelentkezéskor a gombok érintetlenek', m?.json);
+await call('admin', 'POST', '/event/delete', { event_id: evo.id });
+
 console.log(`\n${pass} sikeres, ${failn} hibás`);
 process.exit(failn ? 1 : 0);

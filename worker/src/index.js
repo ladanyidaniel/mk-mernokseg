@@ -22,21 +22,21 @@ const TZ = 'Europe/Budapest';
 // status: van-e jóváhagyás (függőben → elfogadva / elutasítva)
 const KINDS = {
   bejelentes: {
-    label: 'Bejelentés', icon: '📢', group: 'feed', wh: 'bejelentesek', color: 0xef7a14, post: 'staff', view: 'all',
+    label: 'Bejelentés', icon: '📢', group: 'feed', wh: 'bejelentesek', color: 0xef7a14, post: 'staff', view: 'all', image: true,
     fields: [
       { k: 'title', label: 'Cím', type: 'text', req: true },
       { k: 'body', label: 'Tartalom', type: 'textarea', req: true },
     ],
   },
   hir: {
-    label: 'Hír', icon: '📰', group: 'feed', wh: 'hirek', color: 0x3b82f6, post: 'staff', view: 'all',
+    label: 'Hír', icon: '📰', group: 'feed', wh: 'hirek', color: 0x3b82f6, post: 'staff', view: 'all', image: true,
     fields: [
       { k: 'title', label: 'Cím', type: 'text', req: true },
       { k: 'body', label: 'Tartalom', type: 'textarea', req: true },
     ],
   },
   utasitas: {
-    label: 'Utasítás', icon: '📋', group: 'feed', wh: 'utasitasok', color: 0x8b5cf6, post: 'staff', view: 'all',
+    label: 'Utasítás', icon: '📋', group: 'feed', wh: 'utasitasok', color: 0x8b5cf6, post: 'staff', view: 'all', image: true,
     fields: [
       { k: 'title', label: 'Cím', type: 'text', req: true },
       { k: 'body', label: 'Tartalom', type: 'textarea', req: true },
@@ -242,12 +242,18 @@ async function discordFetch(url, init) {
 }
 
 /** Embed küldése. Visszaadja: { key, messageId } vagy null. */
-async function whSend(env, key, embed, file, buttons) {
+const toComponents = buttons => buttons?.length
+  ? [{ type: 1, components: buttons.slice(0, 5).map(b => ({ type: 2, style: 5, label: b.label, url: b.url, ...(b.emoji ? { emoji: { name: b.emoji } } : {}) })) }]
+  : [];
+const pingContent = ping => ping === 'everyone' ? '@everyone' : ping === 'here' ? '@here' : undefined;
+
+async function whSend(env, key, embed, file, buttons, ping) {
   const wh = webhookUrl(env, key);
   if (!wh) return null;
   const build = withButtons => {
-    const payload = { username: BRAND, avatar_url: logoUrl(env), embeds: [embed], allowed_mentions: { parse: [] } };
-    if (withButtons && buttons?.length) payload.components = [{ type: 1, components: buttons.map(b => ({ type: 2, style: 5, label: b.label, url: b.url, ...(b.emoji ? { emoji: { name: b.emoji } } : {}) })) }];
+    const payload = { username: BRAND, avatar_url: logoUrl(env), embeds: [embed], allowed_mentions: { parse: ping ? ['everyone'] : [] } };
+    if (ping) payload.content = pingContent(ping);
+    if (withButtons && buttons?.length) payload.components = toComponents(buttons);
     if (file) {
       const form = new FormData();
       payload.attachments = [{ id: 0, filename: file.name }];
@@ -269,15 +275,23 @@ async function whSend(env, key, embed, file, buttons) {
   }
 }
 
-async function whEdit(env, key, messageId, embed) {
+/**
+ * Meglévő üzenet frissítése. opts.buttons: tömb → gombok cseréje ([] = gombok törlése);
+ * opts.dropFiles: a korábban feltöltött kép eltávolítása; opts.ping: az üzenet szövegében lévő említés.
+ */
+async function whEdit(env, key, messageId, embed, opts = {}) {
   const wh = key && messageId && webhookUrl(env, key);
   if (!wh) return;
+  const body = { embeds: [embed], allowed_mentions: { parse: [] } };
+  if ('ping' in opts) body.content = pingContent(opts.ping) || '';
+  if (opts.dropFiles) body.attachments = [];
+  if (opts.buttons) body.components = toComponents(opts.buttons);
+  const send = b => discordFetch(`${wh.url}/messages/${messageId}${opts.buttons ? '?with_components=true' : ''}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b),
+  });
   try {
-    await discordFetch(`${wh.url}/messages/${messageId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ embeds: [embed], allowed_mentions: { parse: [] } }),
-    });
+    const res = await send(body);
+    if (!res.ok && opts.buttons && res.status === 400) { delete body.components; await send(body); }
   } catch {}
 }
 
@@ -332,6 +346,7 @@ async function initDB(env) {
     'ALTER TABLE events ADD COLUMN creator_name TEXT',
     'ALTER TABLE events ADD COLUMN discord_message_id TEXT',
     'ALTER TABLE events ADD COLUMN discord_webhook_type TEXT',
+    'ALTER TABLE events ADD COLUMN opts TEXT',
   ]) { try { await env.DB.prepare(sql).run(); } catch {} }
   dbReady = true;
 }
@@ -484,8 +499,9 @@ function handleMeta() {
     label: v.label, icon: v.icon, group: v.group, post: v.post, view: v.view,
     status: !!v.status, image: !!v.image, confirm: v.confirm || null, fields: v.fields,
   }]));
-  const eventTypes = Object.fromEntries(Object.entries(EVENT_TYPES).map(([k, v]) => [k, { label: v.label }]));
-  return { kinds, eventTypes };
+  const eventTypes = Object.fromEntries(Object.entries(EVENT_TYPES).map(([k, v]) => [k, { label: v.label, color: v.color, img: v.img, head: EVENT_HEAD[k] }]));
+  for (const [k, v] of Object.entries(KINDS)) kinds[k].color = v.color;
+  return { kinds, eventTypes, banners: BANNERS, brand: BRAND };
 }
 
 // ======================================================================
@@ -501,6 +517,50 @@ function postTitle(kindDef, data, title) {
     if (!v) return '—';
     return /^\d{4}-\d{2}-\d{2}T/.test(v) ? v.replace('T', ' ') : v;
   });
+}
+
+// ── Discord-megjelenés beállításai (bejelentés, hír, utasítás, esemény) ──
+const BANNERS = ['utlezaras', 'ejszakai-muszak', 'eligazitas', 'forgalomtereles', 'utellenorzes'];
+const HIDE_FLAGS = ['hideAuthor', 'hideTime', 'hideTimes', 'hideRelative', 'hideSlots', 'hideHost', 'hideButton', 'hideBody'];
+
+function cleanOpts(o) {
+  if (!o || typeof o !== 'object') return {};
+  const out = {};
+  const hex = String(o.color || '').replace('#', '');
+  if (/^[0-9a-f]{6}$/i.test(hex)) out.color = parseInt(hex, 16);
+  if (o.image === 'none' || o.image === 'default' || o.image === 'upload' || BANNERS.includes(o.image)) out.image = o.image;
+  if (o.image === 'url') {
+    if (!/^https:\/\/[^\s"<>]+$/i.test(o.imageUrl || '')) fail(400, 'A kép linkje https://-sel kezdődő cím legyen.');
+    out.image = 'url'; out.imageUrl = clip(o.imageUrl, 500);
+  }
+  if (o.ping === 'everyone' || o.ping === 'here') out.ping = o.ping;
+  if (Array.isArray(o.fields)) {
+    out.fields = o.fields.slice(0, 10)
+      .map(f => ({ name: clip(f?.name, 256), value: clip(f?.value, 1024), inline: !!f?.inline }))
+      .filter(f => f.name && f.value);
+    if (!out.fields.length) delete out.fields;
+  }
+  if (o.button?.label || o.button?.url) {
+    if (!/^https?:\/\/[^\s"<>]+$/i.test(o.button.url || '')) fail(400, 'A gomb linkje http(s)://-sel kezdődő cím legyen.');
+    if (!String(o.button.label || '').trim()) fail(400, 'Adj feliratot a gombnak.');
+    out.button = { label: clip(o.button.label, 80), url: clip(o.button.url, 500) };
+  }
+  if (o.location) out.location = clip(o.location, 200);
+  if (o.authorText) out.authorText = clip(o.authorText, 120);
+  for (const k of HIDE_FLAGS) if (o[k]) out[k] = true;
+  return out;
+}
+
+const parseOpts = raw => { try { return typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {}); } catch { return {}; } };
+
+function imageFor(env, opts, fallbackBanner, fileName) {
+  const site = siteUrl(env);
+  if (opts.image === 'none') return undefined;
+  if (opts.image === 'url') return { url: opts.imageUrl };
+  if (BANNERS.includes(opts.image)) return { url: `${site}/assets/img/${opts.image}.jpg` };
+  if (fileName) return { url: `attachment://${fileName}` };
+  if (fallbackBanner) return { url: `${site}/assets/img/${fallbackBanner}` };
+  return undefined;
 }
 
 const STATUS_DOT = { pending: '🟡 Függőben', approved: '🟢 Elfogadva', rejected: '🔴 Elutasítva' };
@@ -526,22 +586,26 @@ function postEmbed(env, kindDef, post, extra = {}) {
     if (post.status_note) fields.push({ name: 'Indoklás', value: '> ' + clip(post.status_note, 1000).replace(/\n/g, '\n> '), inline: false });
   }
   const bodyLabel = kindDef.fields.find(f => f.k === 'body')?.label;
-  const color = post.status === 'approved' ? 0x22c55e : post.status === 'rejected' ? 0xdc2626 : kindDef.color;
+  const o = parseOpts(data._opts);
+  if (o.location) fields.unshift({ name: '📍 Helyszín', value: o.location, inline: true });
+  if (o.fields) fields.push(...o.fields);
+  const color = post.status === 'approved' ? 0x22c55e : post.status === 'rejected' ? 0xdc2626 : (o.color ?? kindDef.color);
   const panelUrl = `${siteUrl(env)}/dolgozo.html#${post.kind}`;
   const embed = {
-    author: { name: `${kindDef.icon}  ${kindDef.label}`, url: panelUrl, icon_url: logoUrl(env) },
+    author: { name: o.authorText || `${kindDef.icon}  ${kindDef.label}`, url: panelUrl, icon_url: logoUrl(env) },
     title: clip(post.title, 256),
     url: panelUrl,
     color,
-    fields,
-    footer: { text: post.username || 'Ismeretlen', icon_url: avatarUrl(data._uid, data._av) || logoUrl(env) },
-    timestamp: new Date(post.created_at).toISOString(),
+    fields: fields.slice(0, 25),
+    footer: o.hideAuthor ? brandFooter(env) : { text: post.username || 'Ismeretlen', icon_url: avatarUrl(data._uid, data._av) || logoUrl(env) },
     ...extra,
   };
-  if (post.body) {
+  if (!o.hideTime) embed.timestamp = new Date(post.created_at).toISOString();
+  if (post.body && !o.hideBody) {
     embed.description = clip(kindDef.group === 'feed' ? post.body : `**${bodyLabel}**\n${post.body}`, 4000);
   }
-  if (data._file) embed.image = { url: `attachment://${data._file}` };
+  const img = imageFor(env, o, null, data._file);
+  if (img) embed.image = img;
   return embed;
 }
 
@@ -551,13 +615,19 @@ function canView(user, kindDef, post) {
   return post.user_id === user.id;
 }
 
+const postButtons = post => {
+  const o = parseOpts(JSON.parse(post.data || '{}')._opts);
+  return o.button ? [{ label: o.button.label, url: o.button.url }] : [];
+};
+
 async function imageSig(env, id) {
   return (await hmac(env.JWT_SECRET, `img:${id}`)).slice(0, 24);
 }
 
 async function serializePost(env, origin, p) {
   const out = { ...p, data: JSON.parse(p.data || '{}') };
-  delete out.data._file; delete out.data._uid; delete out.data._av;
+  out.opts = parseOpts(out.data._opts);
+  delete out.data._file; delete out.data._uid; delete out.data._av; delete out.data._opts;
   delete out.discord_message_id;
   delete out.discord_key;
   if (p.has_image) out.image_url = `${origin}/posts/image?id=${p.id}&sig=${await imageSig(env, p.id)}`;
@@ -595,16 +665,16 @@ async function handleListPosts(req, env) {
 // POST /posts  (JSON vagy multipart: kind, fields(JSON), file)
 async function handleCreatePost(req, env, ctx) {
   const user = await requireWorker(req, env);
-  let kind, fields, file = null;
+  let kind, fields, rawOpts, file = null;
   const ct = req.headers.get('Content-Type') || '';
   if (ct.includes('multipart/form-data')) {
     const form = await req.formData();
     kind = form.get('kind');
-    try { fields = JSON.parse(form.get('fields') || '{}'); } catch { fail(400, 'Hibás adatok'); }
+    try { fields = JSON.parse(form.get('fields') || '{}'); rawOpts = JSON.parse(form.get('opts') || 'null'); } catch { fail(400, 'Hibás adatok'); }
     const f = form.get('file');
     if (f && typeof f === 'object' && f.size > 0) file = f;
   } else {
-    ({ kind, fields = {} } = await req.json());
+    ({ kind, fields = {}, opts: rawOpts } = await req.json());
   }
   const def = KINDS[kind];
   if (!def) fail(400, 'Ismeretlen típus');
@@ -633,6 +703,9 @@ async function handleCreatePost(req, env, ctx) {
 
   data._uid = user.id;
   if (user.avatar) data._av = user.avatar;
+  // Megjelenési beállítások csak a vezetőség hírfolyam-bejegyzéseinél
+  const opts = def.group === 'feed' && user.isStaff ? cleanOpts(rawOpts) : {};
+  if (Object.keys(opts).length) data._opts = opts;
   let upload = null;
   if (file) {
     if (!def.image) fail(400, 'Ehhez nem csatolható kép.');
@@ -650,7 +723,9 @@ async function handleCreatePost(req, env, ctx) {
     status: def.status ? 'pending' : null, has_image: upload ? 1 : 0, created_at: now,
   };
   const embed = postEmbed(env, def, post);
-  const sent = await whSend(env, def.wh, embed, upload);
+  const wantFile = upload && (!opts.image || opts.image === 'upload' || opts.image === 'default');
+  const sent = await whSend(env, def.wh, embed, wantFile ? upload : null, postButtons(post), opts.ping);
+  if (upload && !wantFile) { delete data._file; post.has_image = 0; post.data = JSON.stringify(data); }
 
   await run(env,
     `INSERT INTO posts (id, kind, user_id, username, title, body, data, status, has_image, discord_key, discord_message_id, created_at, updated_at)
@@ -670,7 +745,7 @@ async function loadPost(env, id) {
 // POST /posts/update {id, fields}
 async function handleUpdatePost(req, env) {
   const user = await requireWorker(req, env);
-  const { id, fields = {} } = await req.json();
+  const { id, fields = {}, opts: rawOpts } = await req.json();
   const p = await loadPost(env, id);
   const def = KINDS[p.kind];
   const own = p.user_id === user.id;
@@ -679,12 +754,22 @@ async function handleUpdatePost(req, env) {
   const title = fields.title !== undefined ? clip(fields.title, 200) : p.title;
   const body = fields.body !== undefined ? clip(fields.body, 3500) : p.body;
   if (!title) fail(400, 'A cím nem lehet üres.');
+  const data = JSON.parse(p.data || '{}');
+  const editOpts = rawOpts !== undefined && def.group === 'feed' && user.isStaff;
+  let dropFiles = false, hasImage = p.has_image;
+  if (editOpts) {
+    const o = cleanOpts(rawOpts);
+    // ha a feltöltött kép helyett mást (vagy semmit) választanak, a fájlt levesszük az üzenetről
+    if (data._file && o.image && o.image !== 'upload' && o.image !== 'default') { dropFiles = true; delete data._file; hasImage = 0; }
+    if (Object.keys(o).length) data._opts = o; else delete data._opts;
+  }
   const now = Date.now();
-  await run(env, 'UPDATE posts SET title=?1, body=?2, updated_at=?3 WHERE id=?4', title, body, now, id);
-  const upd = { ...p, title, body };
-  await whEdit(env, p.discord_key, p.discord_message_id,
-    postEmbed(env, def, { ...upd, updated_at: now }));
-  return { ok: true };
+  await run(env, 'UPDATE posts SET title=?1, body=?2, data=?3, has_image=?4, updated_at=?5 WHERE id=?6',
+    title, body, JSON.stringify(data), hasImage, now, id);
+  const upd = { ...p, title, body, data: JSON.stringify(data) };
+  await whEdit(env, p.discord_key, p.discord_message_id, postEmbed(env, def, upd),
+    editOpts ? { buttons: postButtons(upd), dropFiles } : {});
+  return { ok: true, discord: !!p.discord_message_id };
 }
 
 // POST /posts/status {id, status: approved|rejected, note}
@@ -746,23 +831,38 @@ async function handlePostImage(req, env) {
 // ======================================================================
 const EVENT_HEAD = { lezaras: '🚧  Útinfo – lezárás', toborzas: '📣  Toborzás', foglalas: '🎓  Oktatás' };
 
-function eventLinks(env, ev) {
+function eventMainLink(env, ev) {
   const site = siteUrl(env);
-  return ev.type === 'lezaras'
-    ? [{ label: 'Útinfo a weboldalon', url: `${site}/#utinfo`, emoji: '🗺️' }]
-    : [{ label: 'Jelentkezem', url: `${site}/foglalas.html?event=${ev.id}`, emoji: '✅' }];
+  return ev.type === 'lezaras' ? `${site}/#utinfo` : `${site}/foglalas.html?event=${ev.id}`;
+}
+
+function eventLinks(env, ev) {
+  const o = parseOpts(ev.opts);
+  const out = [];
+  if (!o.hideButton) out.push(ev.type === 'lezaras'
+    ? { label: 'Útinfo a weboldalon', url: eventMainLink(env, ev), emoji: '🗺️' }
+    : { label: 'Jelentkezem', url: eventMainLink(env, ev), emoji: '✅' });
+  if (o.button) out.push({ label: o.button.label, url: o.button.url });
+  return out;
 }
 
 function eventEmbed(env, ev, booked) {
   const t = EVENT_TYPES[ev.type] || EVENT_TYPES.lezaras;
-  const site = siteUrl(env);
-  const link = eventLinks(env, ev)[0].url;
-  const fields = [
-    { name: ev.type === 'lezaras' ? '⏰ Lezárás kezdete' : '⏰ Kezdés', value: `${dts(ev.start_time, 'F')}\n${dts(ev.start_time, 'R')}`, inline: true },
-    { name: ev.type === 'lezaras' ? '🏁 Feloldás' : '🏁 Vége', value: `${dts(ev.end_time, 'F')}\n${dts(ev.end_time, 'R')}`, inline: true },
-  ];
-  if (ev.type !== 'lezaras') {
+  const o = parseOpts(ev.opts);
+  const link = eventMainLink(env, ev);
+  const fields = [];
+  if (o.location) fields.push({ name: '📍 Helyszín', value: o.location, inline: false });
+  if (!o.hideTimes) {
+    const tv = ms => o.hideRelative ? dts(ms, 'F') : `${dts(ms, 'F')}\n${dts(ms, 'R')}`;
+    fields.push(
+      { name: ev.type === 'lezaras' ? '⏰ Lezárás kezdete' : '⏰ Kezdés', value: tv(ev.start_time), inline: true },
+      { name: ev.type === 'lezaras' ? '🏁 Feloldás' : '🏁 Vége', value: tv(ev.end_time), inline: true },
+    );
+  }
+  if (ev.type !== 'lezaras' && !o.hideHost) {
     fields.push({ name: ev.type === 'foglalas' ? '👤 Oktató' : '👤 Szervező', value: ev.creator_name || '—', inline: true });
+  }
+  if (ev.type !== 'lezaras' && !o.hideSlots) {
     const full = ev.max_slots > 0 && booked >= ev.max_slots;
     fields.push({
       name: '👥 Létszám',
@@ -772,25 +872,29 @@ function eventEmbed(env, ev, booked) {
       inline: false,
     });
   }
-  return {
-    author: { name: EVENT_HEAD[ev.type] || '📌  Esemény', url: link, icon_url: logoUrl(env) },
+  if (o.fields) fields.push(...o.fields);
+  const embed = {
+    author: { name: o.authorText || EVENT_HEAD[ev.type] || '📌  Esemény', url: link, icon_url: logoUrl(env) },
     title: clip(ev.title, 256),
     url: link,
-    description: ev.description ? clip(ev.description, 4000) : undefined,
-    color: t.color,
-    fields,
-    image: { url: `${site}/assets/img/${t.img}` },
-    footer: brandFooter(env),
-    timestamp: new Date().toISOString(),
+    description: ev.description && !o.hideBody ? clip(ev.description, 4000) : undefined,
+    color: o.color ?? t.color,
+    fields: fields.slice(0, 25),
+    footer: o.hideAuthor ? brandFooter(env) : brandFooter(env, `meghirdette: ${ev.creator_name || '—'}`),
   };
+  if (!o.hideTime) embed.timestamp = new Date().toISOString();
+  const img = imageFor(env, o, t.img);
+  if (img) embed.image = img;
+  return embed;
 }
 
 async function bookedCount(env, eventId) {
   return (await one(env, 'SELECT COUNT(*) AS c FROM bookings WHERE event_id=?1', eventId))?.c || 0;
 }
 
-async function refreshEventEmbed(env, ev) {
-  await whEdit(env, ev.discord_webhook_type, ev.discord_message_id, eventEmbed(env, ev, await bookedCount(env, ev.id)));
+async function refreshEventEmbed(env, ev, withButtons) {
+  await whEdit(env, ev.discord_webhook_type, ev.discord_message_id, eventEmbed(env, ev, await bookedCount(env, ev.id)),
+    withButtons ? { buttons: eventLinks(env, ev) } : {});
 }
 
 // GET /events?from=<ms>  (nyilvános)
@@ -799,21 +903,24 @@ async function handleGetEvents(req, env) {
   const from = Number(url.searchParams.get('from')) || 0;
   const user = await getUser(req, env);
   const rows = await all(env,
-    `SELECT e.id, e.title, e.description, e.type, e.start_time, e.end_time, e.max_slots, e.creator_name, e.created_by,
+    `SELECT e.id, e.title, e.description, e.type, e.start_time, e.end_time, e.max_slots, e.creator_name, e.created_by, e.opts,
             (SELECT COUNT(*) FROM bookings b WHERE b.event_id = e.id) AS booked
      FROM events e WHERE e.end_time >= ?1 ORDER BY e.start_time ASC LIMIT 200`, from);
   if (user) {
     const mine = new Set((await all(env, 'SELECT event_id FROM bookings WHERE user_id=?1', user.id)).map(r => r.event_id));
     rows.forEach(r => { r.my_booking = mine.has(r.id); });
   }
+  rows.forEach(r => { r.opts = parseOpts(r.opts); if (r.opts.location) r.location = r.opts.location; });
   return rows;
 }
 
 // GET /event?id=…
 async function handleGetEvent(req, env) {
   const id = new URL(req.url).searchParams.get('id');
-  const ev = await one(env, 'SELECT id, title, description, type, start_time, end_time, max_slots, creator_name, created_by FROM events WHERE id=?1', id);
+  const ev = await one(env, 'SELECT id, title, description, type, start_time, end_time, max_slots, creator_name, created_by, opts FROM events WHERE id=?1', id);
   if (!ev) fail(404, 'Az esemény nem található.');
+  ev.opts = parseOpts(ev.opts);
+  if (ev.opts.location) ev.location = ev.opts.location;
   ev.booked = await bookedCount(env, id);
   const user = await getUser(req, env);
   if (user) ev.my_booking = !!(await one(env, 'SELECT id FROM bookings WHERE event_id=?1 AND user_id=?2', id, user.id));
@@ -842,13 +949,15 @@ async function handleCreateEvent(req, env, ctx) {
   if (user.isSupervisor && !user.isAdmin && b.type !== 'foglalas') fail(403, 'Supervisorként csak oktatást hirdethetsz.');
   const e = parseEventInput(b);
   if (e.end_time <= e.start_time) fail(400, 'A vége legyen később, mint a kezdés.');
-  const ev = { id: uuid(), type: b.type, ...e, created_by: user.id, creator_name: user.username };
-  const sent = await whSend(env, EVENT_TYPES[b.type].wh, eventEmbed(env, ev, 0), null, eventLinks(env, ev));
+  const opts = cleanOpts(b.opts);
+  if (opts.image === 'upload') delete opts.image;
+  const ev = { id: uuid(), type: b.type, ...e, created_by: user.id, creator_name: user.username, opts: JSON.stringify(opts) };
+  const sent = await whSend(env, EVENT_TYPES[b.type].wh, eventEmbed(env, ev, 0), null, eventLinks(env, ev), opts.ping);
   await run(env,
-    `INSERT INTO events (id, title, description, type, start_time, end_time, max_slots, created_by, creator_name, discord_message_id, discord_webhook_type, created_at)
-     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)`,
+    `INSERT INTO events (id, title, description, type, start_time, end_time, max_slots, created_by, creator_name, discord_message_id, discord_webhook_type, created_at, opts)
+     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)`,
     ev.id, ev.title, ev.description, ev.type, ev.start_time, ev.end_time, ev.max_slots, user.id, user.username,
-    sent?.messageId || null, sent?.key || null, Date.now());
+    sent?.messageId || null, sent?.key || null, Date.now(), ev.opts);
   logToDiscord(ctx, env, '📝 Új esemény', `**${user.username}** meghirdette: **${ev.title}** (${EVENT_TYPES[ev.type].label})`);
   return { ok: true, id: ev.id, discord: !!sent };
 }
@@ -866,9 +975,10 @@ async function handleUpdateEvent(req, env, ctx) {
   const ev = await loadOwnEvent(env, user, b.event_id || b.id);
   const upd = { ...ev, ...parseEventInput(b, true) };
   if (upd.end_time <= upd.start_time) fail(400, 'A vége legyen később, mint a kezdés.');
-  await run(env, 'UPDATE events SET title=?1, description=?2, start_time=?3, end_time=?4, max_slots=?5 WHERE id=?6',
-    upd.title, upd.description, upd.start_time, upd.end_time, upd.max_slots, ev.id);
-  await refreshEventEmbed(env, upd);
+  if (b.opts !== undefined) { const o = cleanOpts(b.opts); if (o.image === 'upload') delete o.image; upd.opts = JSON.stringify(o); }
+  await run(env, 'UPDATE events SET title=?1, description=?2, start_time=?3, end_time=?4, max_slots=?5, opts=?6 WHERE id=?7',
+    upd.title, upd.description, upd.start_time, upd.end_time, upd.max_slots, upd.opts || null, ev.id);
+  await refreshEventEmbed(env, upd, b.opts !== undefined);
   logToDiscord(ctx, env, '✏️ Esemény szerkesztve', `**${user.username}** módosította: **${upd.title}**`);
   return { ok: true };
 }
