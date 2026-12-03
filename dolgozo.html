@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dolgozói panel – Mezőkovácsházi Mérnökség</title>
   <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/mk.css?v=5">
-  <script src="assets/js/mk.js?v=5"></script>
-  <script src="assets/js/discord-editor.js?v=5"></script>
+  <link rel="stylesheet" href="assets/css/mk.css?v=6">
+  <script src="assets/js/mk.js?v=6"></script>
+  <script src="assets/js/discord-editor.js?v=6"></script>
   <style>
     .content { padding: 28px 0 60px; }
     .content h2 { display: flex; align-items: center; gap: 10px; }
@@ -624,13 +624,15 @@ async function pageRadio(main) {
       { k: 'who', label: 'Discord' },
       { k: 'rp_name', label: 'Név', edit: true, ph: 'pl. Hersonic Dániel' },
       { k: 'callsign', label: 'Rádió', edit: true, ph: 'pl. Mérnök 001' },
-      { k: 'position', label: 'Beosztás', edit: true, ph: 'pl. Útellenőr', list: 'posList' },
+      data.positionRoles?.length ? { k: 'position', label: 'Beosztás', role: true } : { k: 'position', label: 'Beosztás', edit: true, ph: 'pl. Útellenőr', list: 'posList' },
+      ...(data.qualRoles?.length ? [{ k: 'quals', label: 'Képesítések' }] : []),
       ...data.columns.map(c => ({ k: 'x:' + c.key, label: c.label, edit: true })),
       ...(staff ? [{ k: 'note', label: 'Megjegyzés', edit: true, ph: 'csak a vezetőség látja' }, { k: 'role', label: 'Szerepkör' }] : []),
       { k: 'status', label: 'Állapot' },
     ];
   }
-  const val = (r, k) => k.startsWith('x:') ? (r.extra?.[k.slice(2)] || '') : k === 'who' ? (r.display_name || r.discord_username) : k === 'status' ? (r.in_guild ? 1 : 0) + (r.has_account ? 2 : 0) : r[k];
+  const qualName = id => data.qualRoles.find(q => q.id === id)?.name;
+  const val = (r, k) => k.startsWith('x:') ? (r.extra?.[k.slice(2)] || '') : k === 'quals' ? (r.quals || []).map(qualName).filter(Boolean).join(', ') : k === 'who' ? (r.display_name || r.discord_username) : k === 'status' ? (r.in_guild ? 1 : 0) + (r.has_account ? 2 : 0) : r[k];
 
   function rows() {
     const q = document.getElementById('q').value.trim().toLowerCase();
@@ -658,6 +660,18 @@ async function pageRadio(main) {
       if (locked) return `<td><div class="cell"><span class="badge ${r.role === 'admin' ? '' : 'blue'}">${ROLE[r.role]}</span></div></td>`;
       return `<td><select class="cell-in" data-role="${r.discord_id}" aria-label="${esc(r.discord_username)} szerepköre">
         ${['none', 'worker', ...(USER.isAdmin ? ['supervisor'] : [])].map(x => `<option value="${x}" ${r.role === x ? 'selected' : ''}>${ROLE[x]}</option>`).join('')}</select></td>`;
+    }
+    if (c.role) {
+      if (!staff) return `<td><div class="cell">${esc(r.position || '—')}</div></td>`;
+      const off = !r.in_guild;
+      return `<td><select class="cell-in" data-posrole="${r.discord_id}" ${off ? 'disabled title="Nincs fent a Discord szerveren"' : ''} aria-label="${esc(r.discord_username)} beosztása">
+        <option value="">—</option>
+        ${data.positionRoles.map(p => `<option value="${p.id}" ${r.position_role === p.id ? 'selected' : ''} ${p.assignable || !data.botReady ? '' : 'disabled'}>${esc(p.name)}${p.assignable || !data.botReady ? '' : ' (a bot nem adhatja ki)'}</option>`).join('')}</select></td>`;
+    }
+    if (c.k === 'quals') {
+      const chips = (r.quals || []).map(qualName).filter(Boolean).map(n => `<span class="badge">${esc(n)}</span>`).join(' ');
+      if (!staff || !r.in_guild) return `<td><div class="cell">${chips || '<span class="muted">—</span>'}</div></td>`;
+      return `<td><button type="button" class="cell-in qual-btn" data-quals="${r.discord_id}" aria-label="${esc(r.discord_username)} képesítései">${chips || '<span class="muted">+ hozzáadás</span>'}</button></td>`;
     }
     const cls = c.k === 'callsign' ? 'callsign' : '';
     if (!staff || !c.edit) return `<td class="${cls}"><div class="cell">${esc(v || '—')}</div></td>`;
@@ -702,7 +716,41 @@ async function pageRadio(main) {
       if (next) next.focus(); else inp.blur();
     }
   });
+  const roleResult = res => {
+    if (res.discord?.ok === false) toast('Elmentve, de a Discord-rang nem frissült: ' + res.discord.error, 'warn');
+    if (res.nick?.ok === false) toast('A Discord-becenév nem változott: ' + res.nick.error, 'warn');
+  };
+  sheet.addEventListener('click', e => {
+    const b = e.target.closest('button[data-quals]');
+    if (!b) return;
+    const r = data.rows.find(x => x.discord_id === b.dataset.quals);
+    openDialog(`Képesítések: ${r.rp_name || r.display_name || r.discord_username}`, `<form class="form" id="qualForm">
+      <div style="display:grid;gap:8px">${data.qualRoles.map(q => `<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" value="${q.id}" ${(r.quals || []).includes(q.id) ? 'checked' : ''} ${q.assignable || !data.botReady ? '' : 'disabled'}> ${esc(q.name)}${q.assignable || !data.botReady ? '' : ' <span class="small muted">(a bot nem adhatja ki)</span>'}</label>`).join('')}</div>
+      <p class="small muted" style="margin:0">A kiválasztott képesítések Discord-rangként is megjelennek a tagon.</p>
+      <div class="form-actions"><button class="btn">Mentés</button></div></form>`);
+    document.getElementById('qualForm').onsubmit = async ev => {
+      ev.preventDefault();
+      const quals = [...ev.target.querySelectorAll('input:checked')].map(i => i.value);
+      try {
+        const res = await api('/roster/update', { method: 'POST', body: { discord_id: r.discord_id, quals } });
+        r.quals = quals; dlg.close(); render(); roleResult(res);
+        if (res.discord?.ok !== false) toast('Képesítések mentve.');
+      } catch (err) { toast(err.message, 'err'); }
+    };
+  });
   sheet.addEventListener('change', async e => {
+    const ps = e.target.closest('select[data-posrole]');
+    if (ps) {
+      const r = data.rows.find(x => x.discord_id === ps.dataset.posrole);
+      const td = ps.closest('td'); td.classList.remove('saved', 'err');
+      try {
+        const res = await api('/roster/update', { method: 'POST', body: { discord_id: r.discord_id, position_role: ps.value } });
+        r.position_role = ps.value; r.position = data.positionRoles.find(p => p.id === ps.value)?.name || '';
+        void td.offsetWidth; td.classList.add('saved'); roleResult(res);
+        if (res.discord?.ok !== false) toast(`${r.rp_name || r.discord_username}: ${r.position || 'nincs beosztás'}.`);
+      } catch (err) { td.classList.add('err'); toast(err.message, 'err'); ps.value = r.position_role || ''; }
+      return;
+    }
     const sel = e.target.closest('select[data-role]');
     if (sel) {
       const r = data.rows.find(x => x.discord_id === sel.dataset.role);
@@ -955,8 +1003,8 @@ async function pageDiscord(main) {
       </ol></div>`;
     return;
   }
-  const roleOpts = sel => `<option value="">— nincs beállítva —</option>` + (st.roles || []).map(r =>
-    `<option value="${r.id}" ${r.id === sel ? 'selected' : ''} ${r.assignable ? '' : 'disabled'}>${esc(r.name)}${r.assignable ? '' : ' (a bot rangja alatt kell lennie)'}</option>`).join('');
+  const roleOpts = sel => `<option value="">— nincs beállítva —</option>` + (st.roles || []).filter(r => !r.separator).map(r =>
+    `<option value="${r.id}" ${r.id === sel ? 'selected' : ''} ${r.assignable ? '' : 'disabled'}>${esc(r.name)}${r.assignable ? '' : ' (a bot nem adhatja ki)'}</option>`).join('');
   const guildIcon = st.guild?.icon ? `<img src="https://cdn.discordapp.com/icons/${st.guild.id}/${st.guild.icon}.png?size=128" alt="">` : `<span class="gi">${esc((st.guild?.name || '?')[0])}</span>`;
   body.innerHTML = `
     ${st.error ? `<div class="callout red" style="margin-bottom:18px"><span>⚠️</span><span>${esc(st.error)} ${st.inviteUrl ? `<a href="${esc(st.inviteUrl)}" target="_blank" rel="noopener">Bot meghívása a szerverre</a>` : ''}</span></div>` : ''}
@@ -973,6 +1021,19 @@ async function pageDiscord(main) {
         <div class="field"><label for="rWorker">Dolgozó rang</label><select id="rWorker" ${dis}>${roleOpts(st.settings.role_worker)}</select></div>
         <div class="field" style="margin-top:10px"><label for="rSv">Supervisor rang</label><select id="rSv" ${dis}>${roleOpts(st.settings.role_supervisor)}</select></div>
         ${(st.roles || []).some(r => !r.assignable) ? '<p class="small muted" style="margin:10px 0 0">A szürke rangokat a bot nem tudja kiosztani. A Discord szerverbeállításaiban húzd a bot rangját föléjük.</p>' : ''}
+      </section>
+      <section class="panel wide"><h3>Beosztások és képesítések</h3>
+        <p class="small muted">A Rádió táblázatban a beosztás egy Discord-rang (egyszerre egy), a képesítések pedig több rang is lehetnek. A bot ezeket osztja ki és veszi el. ${st.groups.auto ? 'Most a rang-elválasztók alapján automatikusan vannak felismerve.' : 'Kézzel beállítva.'}</p>
+        <div class="sheet-wrap"><table class="sheet" id="grpTable"><thead><tr><th>Rang</th><th>Szerep a weboldalon</th><th>Bot</th></tr></thead><tbody>
+          ${(st.roles || []).map(r => r.separator
+            ? `<tr><td colspan="3"><div class="cell small muted"><b>${esc(r.name.replace(/[╾╼─━═—_|]+/g, ' ').trim() || '—')}</b></div></td></tr>`
+            : `<tr><td><div class="cell">${esc(r.name)}</div></td><td><select class="cell-in" data-grp="${r.id}" ${dis} aria-label="${esc(r.name)} szerepe">
+                <option value="">Nem használt</option>
+                <option value="pos" ${st.groups.positions.includes(r.id) ? 'selected' : ''}>Beosztás</option>
+                <option value="qual" ${st.groups.quals.includes(r.id) ? 'selected' : ''}>Képesítés</option></select></td>
+              <td><div class="cell small ${r.assignable ? '' : 'muted'}">${r.assignable ? '✔ kiosztható' : 'a bot nem adhatja ki (rangja alatta van)'}</div></td></tr>`).join('')}
+        </tbody></table></div>
+        ${admin && !st.groups.auto ? '<button type="button" class="linkbtn" id="grpAuto" style="margin-top:10px">Vissza az automatikus felismerésre</button>' : ''}
       </section>
       <section class="panel"><h3>Becenevek</h3>
         <label class="switch"><input type="checkbox" id="nickSync" ${st.settings.nick_sync ? 'checked' : ''} ${dis}> A Discord-becenév kövesse a rádiólistát</label>
@@ -1002,9 +1063,21 @@ async function pageDiscord(main) {
     document.getElementById('nickPrev').textContent = f.replace(/\{(\w+)\}/g, (_, k) => sample[k === 'username' ? 'discord_username' : k] || '').slice(0, 32);
   };
   document.getElementById('nickFmt').addEventListener('input', prev); prev();
+  let grpDirty = false;
+  document.getElementById('grpTable').addEventListener('change', () => { grpDirty = true; });
+  document.getElementById('grpAuto')?.addEventListener('click', async () => {
+    try { await api('/discord/settings', { method: 'POST', body: { position_roles: null, qual_roles: null } }); toast('Automatikus felismerés visszaállítva.'); pageDiscord(main); }
+    catch (err) { toast(err.message, 'err'); }
+  });
   document.getElementById('saveDc')?.addEventListener('click', async () => {
+    const body = { role_worker: rWorker.value, role_supervisor: rSv.value, nick_sync: nickSync.checked, nick_format: nickFmt.value, radio_list: radioList.checked };
+    if (grpDirty) {
+      const sel = v => [...document.querySelectorAll('select[data-grp]')].filter(x => x.value === v).map(x => x.dataset.grp);
+      body.position_roles = sel('pos'); body.qual_roles = sel('qual');
+    }
     try {
-      await api('/discord/settings', { method: 'POST', body: { role_worker: rWorker.value, role_supervisor: rSv.value, nick_sync: nickSync.checked, nick_format: nickFmt.value, radio_list: radioList.checked } });
+      await api('/discord/settings', { method: 'POST', body });
+      grpDirty = false;
       toast('Discord-beállítások mentve.');
     } catch (err) { toast(err.message, 'err'); }
   });

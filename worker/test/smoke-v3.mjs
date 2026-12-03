@@ -25,7 +25,7 @@ const last = f => logs().filter(f).pop();
 
 // ── Discord állapot és beállítások ──
 const st = await call('sv', 'GET', '/discord/status');
-ok(st.guild?.name && st.roles?.length === 3 && st.roles.find(r => r.id === '111').assignable && !st.roles.find(r => r.id === '555').assignable, 'státusz + rangok + kioszthatóság', st);
+ok(st.guild?.name && st.roles?.length === 11 && st.roles.find(r => r.id === '111').assignable && !st.roles.find(r => r.id === '555').assignable, 'státusz + rangok + kioszthatóság', st);
 await call('sv', 'POST', '/discord/settings', { nick_sync: true }, 403);
 await call('admin', 'POST', '/discord/settings', { role_worker: '111', role_supervisor: '222', nick_sync: true, nick_format: '{rp_name} | {callsign}' });
 await call('admin', 'POST', '/discord/settings', { nick_format: 'semmi' }, 400);
