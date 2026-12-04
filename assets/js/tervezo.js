@@ -756,7 +756,7 @@
     const c = K.byId[it.t];
     const p = it.p || (it.p = {});
     let h = `<div class="props"><h3>${esc(c.nev)}</h3>`;
-    if (c.id === 'sebesseg') h += `<label>Sebesség<select id="pNum">${KAT.sebessegek.map(n => `<option ${+p.num === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+    if (c.id === 'sebesseg') h += `<label>Sebesség<select id="pSpeed">${KAT.sebessegek.map(n => `<option ${+p.num === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
     if (c.param === 'var') h += `<label>Változat<select id="pVar">${Object.entries(c.valtozatok).map(([k, v]) => `<option value="${k}" ${p.var === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
     if (it.x !== undefined && c.tipus !== 'teglalap') {
       h += sizeCtl(it) + `<label>Forgatás (°)<input id="pR" type="number" step="15" value="${it.r || 0}"></label>
@@ -784,7 +784,7 @@
 
     const upd = (fn, full = false) => e => { push(); fn(e.target.value, e); if (full) { renderProps(); } renderItems(); renderOverlay(); };
     const on = (id, ev, fn, full) => { const el = $(id); if (el) el.addEventListener(ev, upd(fn, full)); };
-    on('#pNum', 'change', v => p.num = +v);
+    on('#pSpeed', 'change', v => p.num = +v);
     on('#pVar', 'change', v => p.var = v);
     on('#pR', 'change', v => it.r = ((+v % 360) + 360) % 360);
     bindSize(it);
