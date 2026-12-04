@@ -316,7 +316,7 @@
       if (c.tipus === 'sor') o += K.txt(pts[pts.length - 1][0], pts[pts.length - 1][1] - 14 * s, `${alongPolyline(pts, c.lepes).length} db`, 13 * s);
     }
     if (tool.kind === 'place' && tool.cursor) {
-      const t = { id: 'ghost', t: tool.id, x: tool.cursor[0], y: tool.cursor[1], r: tool.r || 0, s: 1, p: tool.p || {} };
+      const t = { id: 'ghost', t: tool.id, x: tool.cursor[0], y: tool.cursor[1], r: tool.r || 0, s: tool.s || lastSize[tool.id] || 1, p: tool.p || {} };
       o += `<g opacity=".55" pointer-events="none">${itemSVG(t, { export: true })}</g>`;
     }
     if (tool.kind === 'rect' && drag?.kind === 'newrect') {
@@ -335,6 +335,7 @@
         const rh = rot([0, -bb.h / 2 - 22 * s], it.r || 0);
         o += `<line x1="${it.x}" y1="${it.y}" x2="${it.x + rh[0]}" y2="${it.y + rh[1]}" stroke="#ee7203" stroke-width="${1.2 * s}" pointer-events="none"/>` + handle(it.x + rh[0], it.y + rh[1], 'rot');
         if (c.tipus === 'teglalap') o += handle(cs[2][0], cs[2][1], 'size');
+        else o += handle(cs[2][0], cs[2][1], 'scale', 'style="cursor:nwse-resize"');
         if (it.foot) o += handle(it.foot[0], it.foot[1], 'foot');
       }
     }
@@ -365,7 +366,7 @@
     if (tool.kind === 'place') {
       push();
       const c = K.byId[tool.id];
-      const it = { id: uid(), t: tool.id, x: r1(P[0]), y: r1(P[1]), r: tool.r || 0, s: 1, p: { ...(tool.p || {}) } };
+      const it = { id: uid(), t: tool.id, x: r1(P[0]), y: r1(P[1]), r: tool.r || 0, s: tool.s || lastSize[tool.id] || 1, p: { ...(tool.p || {}) } };
       if (tool.id === 'sebesseg' && !it.p.num) it.p.num = KAT.sebessegek[0];
       if (c.param === 'var' && !it.p.var) it.p.var = Object.keys(c.valtozatok)[0];
       plan.items.push(it);
@@ -434,6 +435,9 @@
       it.foot = [r1(P[0]), r1(P[1])];
     } else if (drag.kind === 'pt') {
       it.pts[drag.i] = [r1(P[0]), r1(P[1])];
+    } else if (drag.kind === 'scale') {
+      const d1 = Math.hypot(drag.a[0] - d0.x, drag.a[1] - d0.y) || 1, d2 = Math.hypot(P[0] - d0.x, P[1] - d0.y);
+      it.s = clampS((d0.s || 1) * d2 / d1); lastSize[it.t] = it.s;
     } else if (drag.kind === 'size') {
       const q = rot([P[0] - it.x, P[1] - it.y], -(it.r || 0));
       it.w = r1(Math.max(2, Math.abs(q[0]) * 2)); it.h = r1(Math.max(2, Math.abs(q[1]) * 2));
@@ -474,7 +478,7 @@
       return;
     }
     if (d.kind === 'move' && !d.moved) undo.pop();
-    if (['move', 'rot', 'foot', 'pt', 'size'].includes(d.kind)) { renderProps(); saveDraft(); }
+    if (['move', 'rot', 'foot', 'pt', 'size', 'scale'].includes(d.kind)) { renderProps(); saveDraft(); }
   });
   cv.addEventListener('dblclick', e => { if (tool.kind === 'line') { finishLine(); } });
   cv.addEventListener('contextmenu', e => { e.preventDefault(); if (tool.kind === 'line' && tool.pts.length > 1) finishLine(); else if (tool.kind !== 'select') setTool({ kind: 'select' }); });
@@ -485,7 +489,7 @@
     const min = c.tipus === 'szoveg' && c.stilus === 'sima' ? 1 : 2;
     if (pts.length >= min) {
       push();
-      const it = { id: uid(), t: tool.id, pts, p: {} };
+      const it = { id: uid(), t: tool.id, pts, p: {}, s: lastSize[tool.id] || 1 };
       if (c.tipus === 'tavolsag') it.p.text = '50 m';
       if (c.tipus === 'szoveg') it.p.text = c.stilus === 'buborek' ? 'Biztonsági\nzóna' : 'Felirat';
       plan.items.push(it);
@@ -509,6 +513,12 @@
     if (e.key === 'Escape') { if (tool.kind === 'line' && tool.pts.length > 1) finishLine(); else setTool({ kind: 'select' }); sel = null; renderOverlay(); renderProps(); return; }
     if (e.key === 'Enter' && tool.kind === 'line') { finishLine(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && it) { e.preventDefault(); removeSel(); return; }
+    if ((e.key === '+' || e.key === '=' || e.key === '-' || e.key === '_') && !e.ctrlKey && !e.metaKey) {
+      const f = e.key === '+' || e.key === '=' ? 1.1 : 1 / 1.1;
+      if (tool.kind === 'place') { tool.s = clampS((tool.s || lastSize[tool.id] || 1) * f); renderOverlay(); return; }
+      if (it && (it.x !== undefined || K.byId[it.t].tipus === 'sor') && K.byId[it.t].tipus !== 'teglalap') { setSize(it, (it.s || 1) * f); renderProps(); }
+      return;
+    }
     if (e.key.toLowerCase() === 'r') {
       if (tool.kind === 'place') { tool.r = ((tool.r || 0) + (e.shiftKey ? 90 : 15)) % 360; renderOverlay(); return; }
       if (it && it.x !== undefined) { push(); it.r = ((it.r || 0) + (e.shiftKey ? 90 : 15)) % 360; renderItems(); renderOverlay(); renderProps(); }
@@ -542,8 +552,8 @@
 
   // ── Eszközválasztás ───────────────────────────────────────────────
   const HINTS = {
-    select: 'Kattints egy elemre a kijelöléshez · húzással mozgatod · üres helyen húzva a nézetet mozgatod · görgővel nagyítasz',
-    place: 'Kattints a lerakáshoz (több is lerakható egymás után) · R: forgatás 15°-kal, Shift+R: 90° · Esc vagy jobb klikk: kész',
+    select: 'Kattints egy elemre · húzással mozgatod · a sarokban lévő négyzettel méretezed (vagy + / −) · üres helyen húzva a nézetet mozgatod',
+    place: 'Kattints a lerakáshoz (több is lerakható egymás után) · R: forgatás · + / −: méret · Esc vagy jobb klikk: kész',
     line: 'Kattints a pontokhoz · dupla kattintás, Enter vagy jobb klikk: kész · Esc: megszakítás',
     rect: 'Húzd ki a munkaterület téglalapját',
     crop: 'Húzd ki a tervezni kívánt utcarészt (kivágás)',
@@ -603,6 +613,32 @@
     renderProps();
   });
 
+  // ── Méretezés ─────────────────────────────────────────────────────
+  const lastSize = {};                                  // típusonként az utoljára beállított méret
+  const clampS = v => Math.round(Math.min(6, Math.max(0.2, v)) * 100) / 100;
+  const sizeCtl = (it, label = 'Méret') => `<label>${label}: <b id="sV">${Math.round((it.s || 1) * 100)}%</b>
+      <input type="range" id="sSl" min="0.2" max="4" step="0.05" value="${it.s || 1}"></label>
+      <div class="btns"><button class="btn ghost" data-sz="0.8">−20%</button><button class="btn ghost" data-sz="0.9">−10%</button><button class="btn ghost" data-sz="1">100%</button><button class="btn ghost" data-sz="1.1">+10%</button><button class="btn ghost" data-sz="1.25">+25%</button></div>`;
+  function setSize(it, v, history = true) {
+    if (history) push();
+    it.s = clampS(v);
+    lastSize[it.t] = it.s;
+    const g = gItems.querySelector(`[data-id="${it.id}"]`);
+    if (g) g.outerHTML = itemSVG(it);
+    renderOverlay();
+    const lab = $('#sV'); if (lab) lab.textContent = Math.round(it.s * 100) + '%';
+    const sl = $('#sSl'); if (sl && +sl.value !== it.s) sl.value = it.s;
+    saveDraft();
+  }
+  function bindSize(it) {
+    const sl = $('#sSl');
+    if (!sl) return;
+    sl.addEventListener('pointerdown', () => push());
+    sl.addEventListener('keydown', () => push());
+    sl.addEventListener('input', () => setSize(it, +sl.value, false));
+    props.querySelectorAll('[data-sz]').forEach(b => b.onclick = () => setSize(it, b.dataset.sz === '1' ? 1 : (it.s || 1) * +b.dataset.sz));
+  }
+
   // ── Tulajdonságok (jobb oldal) ────────────────────────────────────
   function renderProps() {
     if (mode === 'map') {
@@ -636,7 +672,7 @@
         <label>Jelméret (az összes tábla és eszköz): <b id="jelV">${plan.jel}×</b><input type="range" id="lJel" min="0.3" max="4" step="0.1" value="${plan.jel}"></label>
         <div class="btns"><button class="btn ghost" id="lCrop">🗺️ Kivágás módosítása</button></div>
         <hr>
-        <p class="muted"><b>Tippek:</b> a táblát kijelölve adhatsz hozzá oszlopot (bekötést) és kiegészítő táblát (pl. „50 m”). Szóköz + húzás: nézet mozgatása. Ctrl+D: másolás, Del: törlés, R: forgatás.</p>
+        <p class="muted"><b>Tippek:</b> a táblát kijelölve adhatsz hozzá oszlopot (bekötést) és kiegészítő táblát (pl. „50 m”). Szóköz + húzás: nézet mozgatása. Ctrl+D: másolás, Del: törlés, R: forgatás, + / −: méret. Az összes elemet egyszerre a Jelméret csúszkával nagyítod.</p>
       </div>`;
       const bind = (id, k) => $(id).addEventListener('input', e => { L[k] = e.target.value; dirty = true; saveDraft(); });
       bind('#lLeiras', 'leiras'); bind('#lJegyz', 'jegyzetek'); bind('#lJov', 'jovahagyta'); bind('#lJovB', 'jovahagyta_beosztas');
@@ -652,7 +688,7 @@
     if (c.id === 'sebesseg') h += `<label>Sebesség<select id="pNum">${KAT.sebessegek.map(n => `<option ${+p.num === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
     if (c.param === 'var') h += `<label>Változat<select id="pVar">${Object.entries(c.valtozatok).map(([k, v]) => `<option value="${k}" ${p.var === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
     if (it.x !== undefined && c.tipus !== 'teglalap') {
-      h += `<div class="row2"><label>Forgatás (°)<input id="pR" type="number" step="15" value="${it.r || 0}"></label><label>Méret (×)<input id="pS" type="number" step="0.1" min="0.2" max="6" value="${it.s || 1}"></label></div>
+      h += sizeCtl(it) + `<label>Forgatás (°)<input id="pR" type="number" step="15" value="${it.r || 0}"></label>
         <div class="btns"><button class="btn ghost" data-rr="-90">↺ 90°</button><button class="btn ghost" data-rr="180">180° (szemközti irány)</button><button class="btn ghost" data-rr="90">↻ 90°</button></div>`;
     }
     if (K.isTabla(c)) {
@@ -663,7 +699,7 @@
         ${it.foot ? '<p class="muted">A kék négyzetet húzd oda, ahol az oszlop áll (az út szélére).</p>' : ''}`;
     }
     if (c.tipus === 'teglalap') h += `<div class="row2"><label>Szélesség (stud)<input id="pW" type="number" value="${it.w}"></label><label>Hossz (stud)<input id="pH" type="number" value="${it.h}"></label></div><label>Forgatás (°)<input id="pR" type="number" step="15" value="${it.r || 0}"></label><label>Felirat<input id="pTxt" value="${esc(p.text || '')}"></label><p class="muted">≈ ${fmtLen(it.w)} × ${fmtLen(it.h)}</p>`;
-    if (c.tipus === 'sor') h += `<label>Távolság az elemek között (stud)<input id="pStep" type="number" step="0.5" min="1" value="${p.lepes || c.lepes}"></label><p class="muted">${alongPolyline(it.pts, p.lepes || c.lepes).length} db · hossz ${fmtLen(polyLen(it.pts))}</p><label>Elemméret (×)<input id="pS" type="number" step="0.1" min="0.2" max="6" value="${it.s || 1}"></label>`;
+    if (c.tipus === 'sor') h += `<label>Távolság az elemek között (stud)<input id="pStep" type="number" step="0.5" min="1" value="${p.lepes || c.lepes}"></label><p class="muted">${alongPolyline(it.pts, p.lepes || c.lepes).length} db · hossz ${fmtLen(polyLen(it.pts))}</p>` + sizeCtl(it, 'Elemméret');
     if (c.stilus === 'meret') h += `<label>Felirat (üresen: mért hossz)<input id="pTxt" value="${esc(p.text || '')}" placeholder="${fmtLen(polyLen(it.pts))}"></label>`;
     if (c.tipus === 'tavolsag') h += `<label>Felirat<input id="pTxt" value="${esc(p.text || '')}" maxlength="14"></label>`;
     if (c.tipus === 'szoveg') h += `<label>Szöveg<textarea id="pTxtA" rows="3">${esc(p.text || '')}</textarea></label><label>Betűméret<input id="pFs" type="number" step="0.2" min="1" max="12" value="${p.meret || 2.6}"></label>${c.stilus === 'sima' ? `<label>Forgatás (°)<input id="pR" type="number" step="15" value="${it.r || 0}"></label>` : ''}`;
@@ -677,7 +713,7 @@
     on('#pNum', 'change', v => p.num = +v);
     on('#pVar', 'change', v => p.var = v);
     on('#pR', 'change', v => it.r = ((+v % 360) + 360) % 360);
-    on('#pS', 'change', v => it.s = Math.min(6, Math.max(0.2, +v || 1)));
+    bindSize(it);
     on('#pW', 'change', v => it.w = Math.max(1, +v || it.w));
     on('#pH', 'change', v => it.h = Math.max(1, +v || it.h));
     on('#pTxt', 'change', v => p.text = v);
