@@ -7,11 +7,11 @@
   <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/css/mk.css?v=8">
   <script src="assets/js/mk.js?v=8"></script>
-  <script src="assets/js/kresz.js?v=8"></script>
+  <script src="assets/js/kresz.js?v=9"></script>
   <style>
     html, body { height: 100%; }
     body { display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
-    .tbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; overflow-x: auto; white-space: nowrap; background: var(--navy); border-bottom: 1px solid var(--beton-3); flex-wrap: wrap; }
+    .tbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; white-space: nowrap; flex-wrap: wrap; background: var(--navy); border-bottom: 1px solid var(--beton-3); flex-wrap: wrap; }
     .tbar .brand { display: flex; align-items: center; gap: 8px; color: #fff; text-decoration: none; font-weight: 800; }
     .tbar .brand img { width: 28px; height: 28px; }
     .tbar .title-in { background: transparent; border: 1px solid transparent; color: #fff; font: inherit; font-weight: 700; font-size: 1.05rem; padding: 6px 8px; border-radius: 6px; width: min(260px, 22vw); min-width: 140px; }
@@ -97,7 +97,7 @@
     <svg id="cv" xmlns="http://www.w3.org/2000/svg"></svg>
     <div class="loading" id="loading">Térkép betöltése…</div>
     <div class="hint" id="hint" hidden></div>
-    <div class="zoomui"><button type="button" id="zIn" aria-label="Nagyítás">＋</button><button type="button" id="zOut" aria-label="Kicsinyítés">－</button><button type="button" id="zFit" aria-label="Teljes nézet">⤢</button></div>
+    <div class="zoomui"><button type="button" id="rL" title="Térkép forgatása 90°-kal balra" aria-label="Térkép forgatása balra">↺</button><button type="button" id="rR" title="Térkép forgatása 90°-kal jobbra" aria-label="Térkép forgatása jobbra">↻</button><button type="button" id="zIn" aria-label="Nagyítás">＋</button><button type="button" id="zOut" aria-label="Kicsinyítés">－</button><button type="button" id="zFit" aria-label="Teljes nézet">⤢</button></div>
   </section>
   <aside class="side right" id="props" aria-label="Tulajdonságok"></aside>
 </main>
@@ -105,6 +105,6 @@
   <div class="dlg-head"><h3 id="dlgTitle"></h3><button class="close" aria-label="Bezárás" onclick="dlg.close()">×</button></div>
   <div class="dlg-body" id="dlgBody"></div>
 </dialog>
-<script src="assets/js/tervezo.js?v=8"></script>
+<script src="assets/js/tervezo.js?v=9"></script>
 </body>
 </html>
