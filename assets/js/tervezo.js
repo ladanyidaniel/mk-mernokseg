@@ -611,22 +611,13 @@
         <h3>1. Kivágás a térképről</h3>
         <p class="muted">Keresd meg az utcát a térképen, majd kattints az <b>Új kivágás</b> gombra, és húzd ki a tervezendő részt. A keretet később is arrébb húzhatod.</p>
         <button class="btn" id="cNew">✂️ Új kivágás</button>
-        ${c ? `<hr><label>Elforgatás: <b id="rotV">${c.rot}°</b>
-          <input type="range" id="cRot" min="-180" max="180" step="1" value="${c.rot}"></label>
-          <div class="btns"><button class="btn ghost" data-r="-90">−90°</button><button class="btn ghost" data-r="-1">−1°</button><button class="btn ghost" data-r="1">+1°</button><button class="btn ghost" data-r="90">+90°</button></div>
-          <p class="muted">Forgasd úgy, hogy a tervezett utca függőlegesen álljon, mint a mintalapokon. A kis narancs nyíl mutatja a lap tetejét.</p>
+        ${c ? `<hr>${rotPanel()}
+          <p class="muted">Forgasd úgy, hogy a tervezett utca függőlegesen álljon, mint a mintalapokon. A kis narancs nyíl mutatja a lap tetejét. Tervezés közben is forgathatod.</p>
           <p class="muted">Méret: ${Math.round(c.w)} × ${Math.round(c.h)} stud (kb. ${fmtLen(c.w)} × ${fmtLen(c.h)})</p>
-          ${plan.items.length ? '<p class="muted">⚠️ Már vannak elemek a terven: a forgatás után a térkép elmozdul alattuk.</p>' : ''}
           <button class="btn blue" id="cGo">Tovább a tervezéshez →</button>` : ''}
       </div>`;
       $('#cNew').onclick = () => setTool({ kind: 'crop' });
-      if (c) {
-        const setRot = v => { c.rot = ((Math.round(v) + 540) % 360) - 180; $('#rotV').textContent = c.rot + '°'; $('#cRot').value = c.rot; renderOverlay(); saveDraft(); };
-        $('#cRot').oninput = e => setRot(+e.target.value);
-        $('#cRot').onchange = () => push();
-        props.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { push(); setRot(c.rot + +b.dataset.r); });
-        $('#cGo').onclick = () => switchMode('plan');
-      }
+      if (c) { bindRot(props); $('#cGo').onclick = () => switchMode('plan'); }
       return;
     }
     const it = curItem();
@@ -638,6 +629,10 @@
         <label>Forgalomtechnikai leírás (soronként egy pont)<textarea id="lJegyz" rows="6" placeholder="A keleti sáv lezárva…">${esc(L.jegyzetek || '')}</textarea></label>
         <div class="row2"><label>Jóváhagyta<input id="lJov" value="${esc(L.jovahagyta || '')}"></label><label>Beosztása<input id="lJovB" value="${esc(L.jovahagyta_beosztas || '')}"></label></div>
         <hr>
+        <h3>Térkép forgatása</h3>
+        ${rotPanel()}
+        <p class="muted">Keresztben álló utcánál a ↺ 90° / 90° ↻ gombbal az utca hosszában áll, a lap is vele fordul. A lerakott elemek a helyükön maradnak.</p>
+        <hr>
         <label>Jelméret (az összes tábla és eszköz): <b id="jelV">${plan.jel}×</b><input type="range" id="lJel" min="0.3" max="4" step="0.1" value="${plan.jel}"></label>
         <div class="btns"><button class="btn ghost" id="lCrop">🗺️ Kivágás módosítása</button></div>
         <hr>
@@ -648,6 +643,7 @@
       $('#lJel').oninput = e => { plan.jel = +e.target.value; $('#jelV').textContent = plan.jel + '×'; render(); };
       $('#lJel').onchange = () => { push(); };
       $('#lCrop').onclick = () => switchMode('map');
+      bindRot(props);
       return;
     }
     const c = K.byId[it.t];
@@ -701,6 +697,42 @@
     $('#pDn').onclick = () => { push(); const i = plan.items.indexOf(it); plan.items.splice(i, 1); plan.items.unshift(it); renderItems(); };
   }
 
+  // ── A térkép (és vele a terv) forgatása ───────────────────────────
+  // A rajzlap kerete áll, a térkép fordul alatta; a lerakott elemek a térképpel együtt fordulnak,
+  // így a helyükön maradnak. 90°-os forgatásnál a lap is fektetett ↔ álló lesz.
+  const norm180 = a => ((Math.round(a * 10) / 10 + 540) % 360) - 180;
+  function rotatePlan(delta, { swap = false, history = true } = {}) {
+    const c = plan.crop;
+    if (!c || !delta) return;
+    if (history) push();
+    c.rot = norm180(c.rot + delta);
+    const rp = q => { const v = rot(q, -delta); return [r1(v[0]), r1(v[1])]; };
+    for (const it of plan.items) {
+      if (it.pts) it.pts = it.pts.map(rp);
+      if (it.x !== undefined) { [it.x, it.y] = rp([it.x, it.y]); it.r = (((it.r || 0) - delta) % 360 + 360) % 360; }
+      if (it.foot) it.foot = rp(it.foot);
+    }
+    if (swap) [c.w, c.h] = [c.h, c.w];
+    if (mode === 'plan') { if (swap) views.plan = null; render(); } else renderOverlay();
+    saveDraft();
+  }
+  const ROT_BTNS = `<div class="btns"><button class="btn ghost" data-rot="90" data-swap="1" title="90° balra (a lap is elfordul)">↺ 90°</button><button class="btn ghost" data-rot="15">↺ 15°</button><button class="btn ghost" data-rot="1">↺ 1°</button><button class="btn ghost" data-rot="-1">1° ↻</button><button class="btn ghost" data-rot="-15">15° ↻</button><button class="btn ghost" data-rot="-90" data-swap="1" title="90° jobbra (a lap is elfordul)">90° ↻</button></div>`;
+  function bindRot(root) {
+    root.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => { rotatePlan(+b.dataset.rot, { swap: !!b.dataset.swap }); renderProps(); });
+    const sl = root.querySelector('#rotSl');
+    if (!sl) return;
+    let last = plan.crop.rot;
+    sl.addEventListener('pointerdown', () => { push(); last = plan.crop.rot; });
+    sl.addEventListener('keydown', () => { push(); last = plan.crop.rot; });
+    sl.addEventListener('input', () => {
+      // a csúszka a térkép elforgatását mutatja (−180…180); a változást adjuk tovább
+      const target = -sl.value, d = norm180(target - plan.crop.rot);
+      rotatePlan(d, { history: false }); last = plan.crop.rot;
+      root.querySelector('#rotV').textContent = (-plan.crop.rot) + '°';
+    });
+  }
+  const rotPanel = () => `<label>A térkép elforgatása: <b id="rotV">${-plan.crop.rot}°</b><input type="range" id="rotSl" min="-180" max="180" step="1" value="${-plan.crop.rot}"></label>${ROT_BTNS}`;
+
   // ── Nézetváltás ───────────────────────────────────────────────────
   function switchMode(m) {
     if (m === 'plan' && !plan.crop) { toast('Előbb jelöld ki a térképen a tervezendő utcarészt (Új kivágás).', 'warn'); return; }
@@ -716,6 +748,8 @@
   $('#zIn').onclick = () => zoom(1 / 1.4);
   $('#zOut').onclick = () => zoom(1.4);
   $('#zFit').onclick = () => { fitView(); renderOverlay(); };
+  $('#rL').onclick = () => { rotatePlan(90, { swap: true }); renderProps(); };
+  $('#rR').onclick = () => { rotatePlan(-90, { swap: true }); renderProps(); };
   $('#bUndo').onclick = doUndo;
   $('#bRedo').onclick = doRedo;
   window.addEventListener('resize', () => { if (views[mode]) { fitView(); renderOverlay(); } });
