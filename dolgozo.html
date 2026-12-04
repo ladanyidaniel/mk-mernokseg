@@ -108,6 +108,7 @@ function navModel() {
   if (USER.isStaff) m.push({ label: 'Vezetés', ic: '⭐', count: STATS.pending_requests, items: [
     { id: 'jovahagyas', ic: '✅', label: 'Jóváhagyások', count: STATS.pending_requests },
     { id: 'esemenyek', ic: '📅', label: 'Események' },
+    { id: 'tervezo', ic: '🚧', label: 'Forgalomtechnikai tervező' },
     { id: 'discord', ic: '🤖', label: 'Discord és bot' },
   ] });
   return m;
@@ -163,6 +164,7 @@ function route() {
   if (page === 'jovahagyas' && USER.isStaff) return pageApprovals(main);
   if (page === 'esemenyek' && USER.isStaff) return pageEvents(main);
   if (page === 'felhasznalok') { location.replace('#radio'); return; }
+  if (page === 'tervezo') { location.href = 'tervezo.html'; return; }
   if (page === 'radio') return pageRadio(main);
   if (page === 'raktar') return pageRaktar(main);
   if (page === 'discord' && USER.isStaff) return pageDiscord(main);

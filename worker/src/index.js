@@ -340,6 +340,7 @@ async function initDB(env) {
     `CREATE TABLE IF NOT EXISTS inventory_items (id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT, unit TEXT, qty REAL DEFAULT 0, min_qty REAL DEFAULT 0, note TEXT, created_at INTEGER, updated_at INTEGER)`,
     `CREATE TABLE IF NOT EXISTS inventory_log (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT, item_name TEXT, type TEXT, amount REAL, qty_after REAL, user_id TEXT, username TEXT, note TEXT, created_at INTEGER)`,
     `CREATE INDEX IF NOT EXISTS idx_invlog_item ON inventory_log(item_id, created_at)`,
+    `CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, number TEXT, title TEXT, data TEXT, created_by TEXT, created_by_name TEXT, created_at INTEGER, updated_at INTEGER, updated_by TEXT, deleted INTEGER DEFAULT 0, discord_message_id TEXT)`,
   ];
   await env.DB.batch(stmts.map(s => env.DB.prepare(s)));
   // Régi adatbázisok kiegészítése (ha már létezik az oszlop, hibát dob – azt elnyeljük)
@@ -1357,6 +1358,7 @@ const DEFAULT_SETTINGS = {
   radio_list: '1',
   radio_msg_id: '',
   roster_columns: '[]',
+  terv_katalogus: '',   // forgalomtechnikai tervező: {"tiltott":[...], "sebessegek":[...]} – üres = alapértelmezés
   position_roles: '', // üres = automatikus felismerés a rang-elválasztók alapján
   qual_roles: '',
   roles_cache: '[]',
@@ -2054,6 +2056,112 @@ async function handleRaktarMove(req, env, ctx) {
 // ======================================================================
 //  Útvonalak
 // ======================================================================
+// ======================================================================
+//  Forgalomtechnikai tervező (supervisor+)
+// ======================================================================
+const TERV_SEBESSEG_ALAP = [30, 40, 60];
+
+function katalogus(s) {
+  let k = {};
+  try { k = JSON.parse(s.terv_katalogus || '{}') || {}; } catch {}
+  return {
+    tiltott: Array.isArray(k.tiltott) ? k.tiltott.map(String).slice(0, 300) : [],
+    sebessegek: Array.isArray(k.sebessegek) && k.sebessegek.length ? k.sebessegek.map(Number).filter(n => n > 0 && n <= 130) : TERV_SEBESSEG_ALAP,
+  };
+}
+
+async function handleTervKatalogus(req, env) {
+  const user = await requireStaff(req, env);
+  const r = await one(env, 'SELECT rp_name, position FROM roster WHERE discord_id = ?1', user.id);
+  return { ...katalogus(await getSettings(env)), en: { nev: r?.rp_name || user.username, beosztas: r?.position || '' } };
+}
+
+async function handleTervKatalogusSet(req, env) {
+  const user = await requireUser(req, env);
+  if (!user.isAdmin) fail(403, 'A játékbeli elemlistát csak admin módosíthatja.');
+  const b = await req.json();
+  const tiltott = Array.isArray(b.tiltott) ? [...new Set(b.tiltott.map(String).filter(x => /^[a-z0-9_]{1,40}$/.test(x)))] : [];
+  const sebessegek = Array.isArray(b.sebessegek) ? [...new Set(b.sebessegek.map(Number).filter(n => Number.isInteger(n) && n > 0 && n <= 130))].sort((a, c) => a - c) : TERV_SEBESSEG_ALAP;
+  if (!sebessegek.length) fail(400, 'Legalább egy sebességtábla legyen engedélyezve.');
+  await setSettings(env, { terv_katalogus: JSON.stringify({ tiltott, sebessegek }) });
+  return { ok: true, tiltott, sebessegek };
+}
+
+const planRow = r => r && ({
+  id: r.id, number: r.number, title: r.title, created_by_name: r.created_by_name,
+  created_at: r.created_at, updated_at: r.updated_at, discord: !!r.discord_message_id,
+});
+
+async function handleTervList(req, env) {
+  await requireStaff(req, env);
+  const { results } = await env.DB.prepare('SELECT id, number, title, created_by_name, created_at, updated_at, discord_message_id FROM plans WHERE deleted = 0 ORDER BY updated_at DESC LIMIT 200').all();
+  return results.map(planRow);
+}
+
+async function handleTervGet(req, env) {
+  await requireStaff(req, env);
+  const id = new URL(req.url).searchParams.get('id');
+  const r = await one(env, 'SELECT * FROM plans WHERE id = ?1 AND deleted = 0', id);
+  if (!r) fail(404, 'Nincs ilyen terv.');
+  let data = {};
+  try { data = JSON.parse(r.data || '{}'); } catch {}
+  return { ...planRow(r), data };
+}
+
+async function handleTervSave(req, env) {
+  const user = await requireStaff(req, env);
+  const b = await req.json();
+  const data = JSON.stringify(b.data || {});
+  if (data.length > 900000) fail(413, 'A terv túl nagy (túl sok elem).');
+  const title = clip(String(b.title || '').trim() || 'Névtelen terv', 120);
+  const now = Date.now();
+  if (b.id) {
+    const cur = await one(env, 'SELECT id FROM plans WHERE id = ?1 AND deleted = 0', b.id);
+    if (!cur) fail(404, 'Nincs ilyen terv.');
+    await run(env, 'UPDATE plans SET title = ?2, data = ?3, updated_at = ?4, updated_by = ?5 WHERE id = ?1', b.id, title, data, now, user.username);
+    return planRow(await one(env, 'SELECT * FROM plans WHERE id = ?1', b.id));
+  }
+  const cnt = await one(env, 'SELECT COUNT(*) AS n FROM plans');
+  const number = 'MK-FT-' + String((cnt?.n || 0) + 1).padStart(3, '0');
+  const id = crypto.randomUUID();
+  const name = (await one(env, 'SELECT rp_name FROM roster WHERE discord_id = ?1', user.id))?.rp_name || user.username;
+  await run(env, `INSERT INTO plans (id, number, title, data, created_by, created_by_name, created_at, updated_at, updated_by) VALUES (?1,?2,?3,?4,?5,?6,?7,?7,?8)`,
+    id, number, title, data, user.id, name, now, user.username);
+  return planRow(await one(env, 'SELECT * FROM plans WHERE id = ?1', id));
+}
+
+async function handleTervDelete(req, env) {
+  await requireStaff(req, env);
+  const { id } = await req.json();
+  await run(env, 'UPDATE plans SET deleted = 1, updated_at = ?2 WHERE id = ?1', id, Date.now());
+  return { ok: true };
+}
+
+/** A kész tervlap (PNG) kiküldése a Discordra. */
+async function handleTervDiscord(req, env) {
+  const user = await requireStaff(req, env);
+  const form = await req.formData();
+  const id = String(form.get('id') || '');
+  const png = form.get('png');
+  const note = clip(String(form.get('note') || '').trim(), 1000);
+  const r = await one(env, 'SELECT * FROM plans WHERE id = ?1 AND deleted = 0', id);
+  if (!r) fail(404, 'Előbb mentsd el a tervet.');
+  if (!png || typeof png === 'string' || png.size > 8 * 1024 * 1024) fail(400, 'Hiányzik a tervlap képe, vagy túl nagy (max. 8 MB).');
+  const name = (await one(env, 'SELECT rp_name FROM roster WHERE discord_id = ?1', user.id))?.rp_name || user.username;
+  const embed = {
+    title: `🚧 ${r.number} – ${r.title}`,
+    description: note || 'Ideiglenes forgalomkorlátozási terv.',
+    color: 0xEE7203,
+    image: { url: 'attachment://tervlap.png' },
+    footer: { text: `Tervezte: ${name} · Mezőkovácsházi Mérnökség` },
+    timestamp: new Date().toISOString(),
+  };
+  const sent = await whSend(env, 'projektek', embed, { name: 'tervlap.png', blob: png });
+  if (!sent) fail(502, 'A Discordra küldés nem sikerült.');
+  await run(env, 'UPDATE plans SET discord_message_id = ?2 WHERE id = ?1', id, sent.messageId);
+  return { ok: true };
+}
+
 const ROUTES = {
   'GET /': () => ({ ok: true, name: 'MK API', version: 3 }),
   'GET /health': (req, env) => ({ ok: true, discord: Object.keys(webhooks(env)), bot: botReady(env) }),
@@ -2109,6 +2217,13 @@ const ROUTES = {
   'POST /roster/remove': handleRosterRemove,
 
   'GET /raktar': handleRaktar,
+  'GET /tervek': handleTervList,
+  'GET /terv': handleTervGet,
+  'POST /terv/save': handleTervSave,
+  'POST /terv/delete': handleTervDelete,
+  'POST /terv/discord': handleTervDiscord,
+  'GET /terv/katalogus': handleTervKatalogus,
+  'POST /terv/katalogus': handleTervKatalogusSet,
   'GET /raktar/log': handleRaktarLog,
   'POST /raktar/item': handleRaktarItem,
   'POST /raktar/item/delete': handleRaktarDelete,

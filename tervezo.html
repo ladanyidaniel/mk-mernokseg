@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forgalomtechnikai tervező – Mezőkovácsházi Mérnökség</title>
+  <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/mk.css?v=8">
+  <script src="assets/js/mk.js?v=8"></script>
+  <script src="assets/js/kresz.js?v=8"></script>
+  <style>
+    html, body { height: 100%; }
+    body { display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+    .tbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; overflow-x: auto; white-space: nowrap; background: var(--navy); border-bottom: 1px solid var(--beton-3); flex-wrap: wrap; }
+    .tbar .brand { display: flex; align-items: center; gap: 8px; color: #fff; text-decoration: none; font-weight: 800; }
+    .tbar .brand img { width: 28px; height: 28px; }
+    .tbar .title-in { background: transparent; border: 1px solid transparent; color: #fff; font: inherit; font-weight: 700; font-size: 1.05rem; padding: 6px 8px; border-radius: 6px; width: min(260px, 22vw); min-width: 140px; }
+    .tbar .title-in:hover, .tbar .title-in:focus { border-color: var(--beton-3); background: var(--input); outline: 0; }
+    .tbar .num { color: var(--kozut); font-weight: 800; font-size: .9rem; }
+    .tbar .sp { flex: 1; }
+    .tbar .btn { padding: 7px 10px; font-size: .86rem; flex: none; }
+    .seg { flex: none; }
+    .seg { display: inline-flex; border: 1px solid var(--beton-3); border-radius: 8px; overflow: hidden; }
+    .seg button { background: transparent; color: var(--aszfalt); border: 0; padding: 7px 12px; font: inherit; font-size: .9rem; cursor: pointer; }
+    .seg button[aria-pressed=true] { background: var(--kozut); color: #111; font-weight: 700; }
+    .app { display: grid; grid-template-columns: 260px 1fr 290px; min-height: 0; }
+    .side { background: var(--surface); border-right: 1px solid var(--beton-3); overflow: auto; min-height: 0; }
+    .side.right { border-right: 0; border-left: 1px solid var(--beton-3); }
+    .pal-search { position: sticky; top: 0; background: var(--surface); padding: 10px; border-bottom: 1px solid var(--beton-3); z-index: 2; }
+    .pal-search input { width: 100%; }
+    .pal h4 { margin: 0; padding: 10px 12px 6px; font-size: .78rem; color: var(--aszfalt-2); letter-spacing: .02em; }
+    .pal .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 0 8px 8px; }
+    .pal .it { aspect-ratio: 1; background: #f4f5f6; border: 2px solid transparent; border-radius: 8px; padding: 4px; cursor: pointer; display: grid; place-items: center; }
+    .pal .it:hover { border-color: var(--tabla); }
+    .pal .it[aria-pressed=true] { border-color: var(--kozut); box-shadow: 0 0 0 2px var(--kozut-soft); }
+    .pal .it svg { width: 100%; height: 100%; }
+    .pal .tools { display: grid; gap: 4px; padding: 0 8px 10px; }
+    .pal .tool { display: flex; gap: 8px; align-items: center; background: transparent; border: 1px solid var(--beton-3); color: var(--aszfalt); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: .88rem; text-align: left; cursor: pointer; }
+    .pal .tool:hover { border-color: var(--tabla); }
+    .pal .tool[aria-pressed=true] { border-color: var(--kozut); background: var(--kozut-soft); }
+    .pal .tool svg { width: 34px; height: 20px; flex: none; background: #f4f5f6; border-radius: 4px; }
+    .stage { position: relative; background: #fafbfb; min-width: 0; min-height: 0; overflow: hidden; }
+    .stage svg#cv { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
+    .stage.pan svg#cv { cursor: grab; }
+    .stage.placing svg#cv { cursor: crosshair; }
+    .hint { position: absolute; left: 12px; bottom: 12px; background: rgba(8, 16, 30, .86); color: #fff; padding: 7px 12px; border-radius: 8px; font-size: .86rem; max-width: 70%; pointer-events: none; }
+    .zoomui { position: absolute; right: 12px; bottom: 12px; display: grid; gap: 4px; }
+    .zoomui button { width: 36px; height: 36px; border-radius: 8px; border: 1px solid #c9cdd2; background: #fff; color: #222; font-size: 1.1rem; cursor: pointer; }
+    .loading { position: absolute; inset: 0; display: grid; place-items: center; color: #555; font-weight: 700; background: #fafbfb; }
+    .props { padding: 14px; display: grid; gap: 12px; }
+    .props h3 { margin: 0; font-size: 1rem; }
+    .props label { display: grid; gap: 4px; font-size: .86rem; color: var(--aszfalt-2); }
+    .props input, .props select, .props textarea { width: 100%; }
+    .props .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .props .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+    .props .btns .btn { padding: 6px 10px; font-size: .85rem; }
+    .props hr { border: 0; border-top: 1px solid var(--beton-3); margin: 4px 0; }
+    .props .muted { font-size: .85rem; }
+    .crop-panel { display: grid; gap: 10px; }
+    .kat-list { display: grid; gap: 4px; max-height: 50vh; overflow: auto; padding-right: 6px; }
+    .kat-list label { display: flex; gap: 10px; align-items: center; padding: 4px 6px; border-radius: 6px; }
+    .kat-list label:hover { background: var(--surface-hi); }
+    .kat-list svg { width: 34px; height: 34px; background: #f4f5f6; border-radius: 6px; flex: none; }
+    .kat-list input { width: auto; }
+    .plans { display: grid; gap: 6px; }
+    .plans .pl { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--beton-3); border-radius: 8px; }
+    .plans .pl b { display: block; }
+    .plans .pl small { color: var(--aszfalt-2); }
+    .plans .pl .sp { flex: 1; }
+    .gate { display: grid; place-items: center; height: 100%; padding: 30px; text-align: center; }
+    @media (max-width: 1100px) { .app { grid-template-columns: 210px 1fr 240px; } .pal .grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 800px) { .app { grid-template-columns: 1fr; grid-template-rows: 1fr auto; } .side { display: none; } }
+  </style>
+</head>
+<body>
+<header class="tbar">
+  <a class="brand" href="dolgozo.html"><img src="assets/img/logo.svg" alt="">Panel</a>
+  <span class="num" id="pNum">ÚJ TERV</span>
+  <input class="title-in" id="pTitle" value="Névtelen terv" aria-label="A terv címe" maxlength="120">
+  <div class="seg" role="group" aria-label="Nézet">
+    <button type="button" id="mMap" aria-pressed="false">🗺️ Kivágás</button>
+    <button type="button" id="mPlan" aria-pressed="true">✏️ Tervezés</button>
+  </div>
+  <span class="sp"></span>
+  <button class="btn ghost" id="bUndo" title="Visszavonás (Ctrl+Z)">↶</button>
+  <button class="btn ghost" id="bRedo" title="Újra (Ctrl+Y)">↷</button>
+  <button class="btn ghost" id="bPlans">📂 Tervek</button>
+  <button class="btn ghost" id="bNew">＋ Új</button>
+  <button class="btn ghost" id="bKat" hidden title="Játékban elérhető elemek">🎮 Elemek</button>
+  <button class="btn" id="bSave">💾 Mentés</button>
+  <button class="btn blue" id="bExport">🖼️ PNG</button>
+  <button class="btn discord" id="bDiscord">📣 Discord</button>
+</header>
+<main class="app" id="app">
+  <aside class="side pal" id="pal" aria-label="Elemek"></aside>
+  <section class="stage" id="stage">
+    <svg id="cv" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div class="loading" id="loading">Térkép betöltése…</div>
+    <div class="hint" id="hint" hidden></div>
+    <div class="zoomui"><button type="button" id="zIn" aria-label="Nagyítás">＋</button><button type="button" id="zOut" aria-label="Kicsinyítés">－</button><button type="button" id="zFit" aria-label="Teljes nézet">⤢</button></div>
+  </section>
+  <aside class="side right" id="props" aria-label="Tulajdonságok"></aside>
+</main>
+<dialog id="dlg">
+  <div class="dlg-head"><h3 id="dlgTitle"></h3><button class="close" aria-label="Bezárás" onclick="dlg.close()">×</button></div>
+  <div class="dlg-body" id="dlgBody"></div>
+</dialog>
+<script src="assets/js/tervezo.js?v=8"></script>
+</body>
+</html>
