@@ -54,14 +54,16 @@
   let mode = 'map';
   let views = { map: null, plan: null };
   let tool = { kind: 'select' };
-  let sel = null;
+  const sels = new Set();          // kijelölt elemek azonosítói
+  const selItems = () => plan.items.filter(i => sels.has(i.id));
+  const selectOnly = id => { sels.clear(); if (id) sels.add(id); };
   let drag = null;
   let dirty = false;
   const undo = [], redo = [];
 
   const snapshot = () => JSON.stringify({ crop: plan.crop, jel: plan.jel, items: plan.items });
   function push() { undo.push(snapshot()); if (undo.length > 120) undo.shift(); redo.length = 0; dirty = true; saveDraft(); }
-  function restore(s) { const o = JSON.parse(s); plan.crop = o.crop; plan.jel = o.jel; plan.items = o.items; if (!plan.items.find(i => i.id === sel)) sel = null; render(); renderProps(); }
+  function restore(s) { const o = JSON.parse(s); plan.crop = o.crop; plan.jel = o.jel; plan.items = o.items; for (const id of [...sels]) if (!plan.items.find(i => i.id === id)) sels.delete(id); render(); renderProps(); }
   function doUndo() { if (!undo.length) return; redo.push(snapshot()); restore(undo.pop()); }
   function doRedo() { if (!redo.length) return; undo.push(snapshot()); restore(redo.pop()); }
 
@@ -280,7 +282,7 @@
   }
 
   // ── Kijelölés, fogantyúk ──────────────────────────────────────────
-  const curItem = () => plan.items.find(i => i.id === sel);
+  const curItem = () => sels.size === 1 ? plan.items.find(i => sels.has(i.id)) : null;
   function handle(x, y, kind, extra = '') {
     const v = views[mode], s = v.w / stage.clientWidth;      // képernyő-pixelben állandó méret
     const r = 6 * s;
@@ -322,6 +324,21 @@
     if (tool.kind === 'rect' && drag?.kind === 'newrect') {
       const [a, b] = [drag.a, drag.b];
       o += `<rect x="${Math.min(a[0], b[0])}" y="${Math.min(a[1], b[1])}" width="${Math.abs(b[0] - a[0])}" height="${Math.abs(b[1] - a[1])}" fill="url(#mkzaj)" opacity=".7" stroke="#55595e"/>`;
+    }
+    if (drag?.kind === 'box') {
+      const [a, b] = [drag.a, drag.b];
+      o += `<rect x="${Math.min(a[0], b[0])}" y="${Math.min(a[1], b[1])}" width="${Math.abs(b[0] - a[0])}" height="${Math.abs(b[1] - a[1])}" fill="rgba(238,114,3,.08)" stroke="#ee7203" stroke-width="${1.5 * s}" stroke-dasharray="${6 * s} ${4 * s}" pointer-events="none"/>`;
+    }
+    if (sels.size > 1) {
+      for (const m of selItems()) {
+        if (m.x !== undefined) {
+          const bb = bbox(m);
+          const cs = [[-bb.w / 2, -bb.h / 2], [bb.w / 2, -bb.h / 2], [bb.w / 2, bb.h / 2], [-bb.w / 2, bb.h / 2]].map(p => { const q = rot(p, m.r || 0); return [m.x + q[0], m.y + q[1]]; });
+          o += `<polygon points="${cs.map(p => p.join(',')).join(' ')}" fill="rgba(238,114,3,.08)" stroke="#ee7203" stroke-width="${1.5 * s}" stroke-dasharray="${5 * s} ${4 * s}" pointer-events="none"/>`;
+        } else if (m.pts?.length) {
+          o += `<path d="M${m.pts.map(p => p.join(' ')).join(' L')}" fill="none" stroke="#ee7203" stroke-opacity=".55" stroke-width="${7 * s}" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"/>`;
+        }
+      }
     }
     const it = curItem();
     if (it) {
@@ -370,7 +387,7 @@
       if (tool.id === 'sebesseg' && !it.p.num) it.p.num = KAT.sebessegek[0];
       if (c.param === 'var' && !it.p.var) it.p.var = Object.keys(c.valtozatok)[0];
       plan.items.push(it);
-      sel = it.id;
+      selectOnly(it.id);
       if (!e.shiftKey && K.isTabla(c) === false && c.kat !== 'eszkoz') setTool({ kind: 'select' });
       renderItems(); renderOverlay(); renderProps();
       return;
@@ -393,15 +410,21 @@
       return;
     }
     const g = e.target.closest('[data-id]');
+    const add = e.shiftKey || e.ctrlKey || e.metaKey;
     if (g) {
-      sel = g.dataset.id;
-      const it2 = curItem();
+      const id = g.dataset.id;
+      if (add) {                                     // Shift/Ctrl + kattintás: hozzáad / elvesz
+        if (sels.has(id)) sels.delete(id); else sels.add(id);
+        renderOverlay(); renderProps();
+        if (!sels.has(id)) return;
+      } else if (!sels.has(id)) selectOnly(id);
       push();
-      drag = { kind: 'move', a: P, it0: JSON.parse(JSON.stringify(it2)), moved: false };
+      drag = { kind: 'move', a: P, it0s: selItems().map(i => JSON.parse(JSON.stringify(i))), moved: false };
       renderOverlay(); renderProps();
       return;
     }
-    if (sel) { sel = null; renderOverlay(); renderProps(); }
+    if (add) { drag = { kind: 'box', a: P, b: P, keep: true }; return; }   // Shift + húzás: keretes kijelölés
+    if (sels.size) { sels.clear(); renderOverlay(); renderProps(); }
     drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, v: { ...views[mode] } };
   });
 
@@ -418,16 +441,25 @@
       renderOverlay();
       return;
     }
-    if (drag.kind === 'newcrop' || drag.kind === 'newrect') { drag.b = P; renderOverlay(); return; }
+    if (drag.kind === 'newcrop' || drag.kind === 'newrect' || drag.kind === 'box') { drag.b = P; renderOverlay(); return; }
+    if (drag.kind === 'move') {
+      drag.moved = true;
+      const dx = P[0] - drag.a[0], dy = P[1] - drag.a[1];
+      for (const d0 of drag.it0s) {
+        const it = plan.items.find(i => i.id === d0.id); if (!it) continue;
+        if (it.pts) it.pts = d0.pts.map(p => [r1(p[0] + dx), r1(p[1] + dy)]);
+        if (it.x !== undefined) { it.x = r1(d0.x + dx); it.y = r1(d0.y + dy); }
+        if (it.foot) it.foot = [r1(d0.foot[0] + dx), r1(d0.foot[1] + dy)];
+        const g = gItems.querySelector(`[data-id="${it.id}"]`);
+        if (g) g.outerHTML = itemSVG(it);
+      }
+      renderOverlay();
+      return;
+    }
     if (drag.kind === 'movecrop') { plan.crop.cx = r1(drag.c0.cx + P[0] - drag.a[0]); plan.crop.cz = r1(drag.c0.cz + P[1] - drag.a[1]); renderOverlay(); renderProps(); return; }
     const it = curItem(); if (!it) return;
     const d0 = drag.it0, dx = P[0] - drag.a[0], dy = P[1] - drag.a[1];
-    if (drag.kind === 'move') {
-      drag.moved = true;
-      if (it.pts) it.pts = d0.pts.map(p => [r1(p[0] + dx), r1(p[1] + dy)]);
-      if (it.x !== undefined) { it.x = r1(d0.x + dx); it.y = r1(d0.y + dy); }
-      if (it.foot) it.foot = [r1(d0.foot[0] + dx), r1(d0.foot[1] + dy)];
-    } else if (drag.kind === 'rot') {
+    if (drag.kind === 'rot') {
       let a = Math.atan2(P[1] - it.y, P[0] - it.x) * 180 / Math.PI + 90;
       if (e.shiftKey) a = Math.round(a / 90) * 90; else if (!e.altKey) a = Math.round(a / 15) * 15;
       it.r = ((Math.round(a) % 360) + 360) % 360;
@@ -464,13 +496,22 @@
       renderOverlay(); renderProps();
       return;
     }
+    if (d.kind === 'box') {
+      const [x0, x1] = [Math.min(d.a[0], d.b[0]), Math.max(d.a[0], d.b[0])], [y0, y1] = [Math.min(d.a[1], d.b[1]), Math.max(d.a[1], d.b[1])];
+      for (const it of plan.items) {
+        const [cx, cy] = anchor(it);
+        if (cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) sels.add(it.id);
+      }
+      renderOverlay(); renderProps();
+      return;
+    }
     if (d.kind === 'newrect') {
       const [a, b] = [d.a, d.b];
       const w = Math.abs(b[0] - a[0]), h = Math.abs(b[1] - a[1]);
       if (w > 1 && h > 1) {
         push();
         const it = { id: uid(), t: tool.id, x: r1((a[0] + b[0]) / 2), y: r1((a[1] + b[1]) / 2), w: r1(w), h: r1(h), r: 0, p: { text: 'MUNKATERÜLET' } };
-        plan.items.push(it); sel = it.id;
+        plan.items.push(it); selectOnly(it.id);
         setTool({ kind: 'select' });
         renderItems();
       }
@@ -493,7 +534,7 @@
       if (c.tipus === 'tavolsag') it.p.text = '50 m';
       if (c.tipus === 'szoveg') it.p.text = c.stilus === 'buborek' ? 'Biztonsági\nzóna' : 'Felirat';
       plan.items.push(it);
-      sel = it.id;
+      selectOnly(it.id);
       renderItems();
     }
     setTool({ kind: 'select' });
@@ -504,55 +545,84 @@
   // ── Billentyűzet ──────────────────────────────────────────────────
   document.addEventListener('keydown', e => {
     if (e.target.closest('input, textarea, select') || dlg.open) return;
-    const it = curItem();
+    const it = curItem(), many = selItems();
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && mode === 'plan') { e.preventDefault(); plan.items.forEach(i => sels.add(i.id)); renderOverlay(); renderProps(); return; }
     if (e.key === ' ') { spaceDown = true; stage.classList.add('pan'); e.preventDefault(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && it) { e.preventDefault(); duplicate(); return; }
-    if (e.key === 'Escape') { if (tool.kind === 'line' && tool.pts.length > 1) finishLine(); else setTool({ kind: 'select' }); sel = null; renderOverlay(); renderProps(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && many.length) { e.preventDefault(); duplicate(); return; }
+    if (e.key === 'Escape') { if (tool.kind === 'line' && tool.pts.length > 1) finishLine(); else setTool({ kind: 'select' }); sels.clear(); renderOverlay(); renderProps(); return; }
     if (e.key === 'Enter' && tool.kind === 'line') { finishLine(); return; }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && it) { e.preventDefault(); removeSel(); return; }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && many.length) { e.preventDefault(); removeSel(); return; }
     if ((e.key === '+' || e.key === '=' || e.key === '-' || e.key === '_') && !e.ctrlKey && !e.metaKey) {
       const f = e.key === '+' || e.key === '=' ? 1.1 : 1 / 1.1;
       if (tool.kind === 'place') { tool.s = clampS((tool.s || lastSize[tool.id] || 1) * f); renderOverlay(); return; }
-      if (it && (it.x !== undefined || K.byId[it.t].tipus === 'sor') && K.byId[it.t].tipus !== 'teglalap') { setSize(it, (it.s || 1) * f); renderProps(); }
+      if (many.length) { scaleAll(many, f); renderProps(); }
       return;
     }
     if (e.key.toLowerCase() === 'r') {
       if (tool.kind === 'place') { tool.r = ((tool.r || 0) + (e.shiftKey ? 90 : 15)) % 360; renderOverlay(); return; }
-      if (it && it.x !== undefined) { push(); it.r = ((it.r || 0) + (e.shiftKey ? 90 : 15)) % 360; renderItems(); renderOverlay(); renderProps(); }
+      if (many.length) { rotateEach(many, e.shiftKey ? 90 : 15); renderProps(); }
       return;
     }
-    if (it && e.key.startsWith('Arrow')) {
+    if (many.length && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const st = (e.shiftKey ? 5 : 0.5);
       const d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
       push();
-      if (it.pts) it.pts = it.pts.map(p => [r1(p[0] + d[0]), r1(p[1] + d[1])]);
-      if (it.x !== undefined) { it.x = r1(it.x + d[0]); it.y = r1(it.y + d[1]); }
-      if (it.foot) it.foot = [r1(it.foot[0] + d[0]), r1(it.foot[1] + d[1])];
+      for (const it2 of many) {
+        if (it2.pts) it2.pts = it2.pts.map(p => [r1(p[0] + d[0]), r1(p[1] + d[1])]);
+        if (it2.x !== undefined) { it2.x = r1(it2.x + d[0]); it2.y = r1(it2.y + d[1]); }
+        if (it2.foot) it2.foot = [r1(it2.foot[0] + d[0]), r1(it2.foot[1] + d[1])];
+      }
       renderItems(); renderOverlay();
     }
   });
   document.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; stage.classList.remove('pan'); } });
 
-  function removeSel() { push(); plan.items = plan.items.filter(i => i.id !== sel); sel = null; renderItems(); renderOverlay(); renderProps(); }
+  function removeSel() { if (!sels.size) return; push(); plan.items = plan.items.filter(i => !sels.has(i.id)); sels.clear(); renderItems(); renderOverlay(); renderProps(); }
   function duplicate() {
-    const it = curItem(); if (!it) return;
+    const list = selItems(); if (!list.length) return;
     push();
-    const n = JSON.parse(JSON.stringify(it)); n.id = uid();
     const off = 3 * J();
-    if (n.pts) n.pts = n.pts.map(p => [p[0] + off, p[1] + off]);
-    if (n.x !== undefined) { n.x += off; n.y += off; }
-    if (n.foot) n.foot = [n.foot[0] + off, n.foot[1] + off];
-    plan.items.push(n); sel = n.id;
+    sels.clear();
+    for (const it of list) {
+      const n = JSON.parse(JSON.stringify(it)); n.id = uid();
+      if (n.pts) n.pts = n.pts.map(p => [p[0] + off, p[1] + off]);
+      if (n.x !== undefined) { n.x += off; n.y += off; }
+      if (n.foot) n.foot = [n.foot[0] + off, n.foot[1] + off];
+      plan.items.push(n); sels.add(n.id);
+    }
     renderItems(); renderOverlay(); renderProps();
+  }
+  /** Egy elem „helye” (keretes kijelöléshez). */
+  function anchor(it) {
+    if (it.x !== undefined) return [it.x, it.y];
+    const pts = it.pts || [[0, 0]];
+    return [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
+  }
+  const scalable = it => K.byId[it.t] && K.byId[it.t].tipus !== 'teglalap' && (it.x !== undefined || K.byId[it.t].tipus === 'sor');
+  function scaleAll(list, f, abs = false, history = true) {
+    if (history) push();
+    for (const it of list) if (scalable(it)) { it.s = clampS(abs ? f : (it.s || 1) * f); lastSize[it.t] = it.s; }
+    renderItems(); renderOverlay(); saveDraft();
+  }
+  function rotateEach(list, d) {
+    push();
+    for (const it of list) if (it.x !== undefined) it.r = (((it.r || 0) + d) % 360 + 360) % 360;
+    renderItems(); renderOverlay(); saveDraft();
+  }
+  /** Az összes olyan típusú elem kijelölése, mint ami most ki van jelölve. */
+  function selectSameType() {
+    const types = new Set(selItems().map(i => i.t));
+    plan.items.forEach(i => { if (types.has(i.t)) sels.add(i.id); });
+    renderOverlay(); renderProps();
   }
 
   // ── Eszközválasztás ───────────────────────────────────────────────
   const HINTS = {
-    select: 'Kattints egy elemre · húzással mozgatod · a sarokban lévő négyzettel méretezed (vagy + / −) · üres helyen húzva a nézetet mozgatod',
+    select: 'Kattints egy elemre · Shift/Ctrl + kattintás vagy Shift + húzás: több elem · a sarokban lévő négyzettel méretezel · üres helyen húzva a nézetet mozgatod',
     place: 'Kattints a lerakáshoz (több is lerakható egymás után) · R: forgatás · + / −: méret · Esc vagy jobb klikk: kész',
     line: 'Kattints a pontokhoz · dupla kattintás, Enter vagy jobb klikk: kész · Esc: megszakítás',
     rect: 'Húzd ki a munkaterület téglalapját',
@@ -606,7 +676,7 @@
     if (mode !== 'plan') { if (!plan.crop) { toast('Előbb jelöld ki a térképen a tervezendő utcarészt.', 'warn'); return; } switchMode('plan'); }
     const c = K.byId[b.dataset.tool];
     if (tool.id === c.id && tool.kind !== 'select') { setTool({ kind: 'select' }); return; }
-    sel = null;
+    sels.clear();
     if (c.tipus === 'teglalap') setTool({ kind: 'rect', id: c.id });
     else if (['vonal', 'sor', 'tavolsag', 'szoveg'].includes(c.tipus)) setTool({ kind: 'line', id: c.id });
     else setTool({ kind: 'place', id: c.id, r: 0, p: c.id === 'sebesseg' ? { num: KAT.sebessegek[0] } : {} });
@@ -656,6 +726,7 @@
       if (c) { bindRot(props); $('#cGo').onclick = () => switchMode('plan'); }
       return;
     }
+    if (sels.size > 1) { renderMultiProps(); return; }
     const it = curItem();
     if (!it) {
       const L = plan.lap;
@@ -705,6 +776,9 @@
     if (c.tipus === 'szoveg') h += `<label>Szöveg<textarea id="pTxtA" rows="3">${esc(p.text || '')}</textarea></label><label>Betűméret<input id="pFs" type="number" step="0.2" min="1" max="12" value="${p.meret || 2.6}"></label>${c.stilus === 'sima' ? `<label>Forgatás (°)<input id="pR" type="number" step="15" value="${it.r || 0}"></label>` : ''}`;
     if (c.stilus === 'zaro') h += `<label>Vonalvastagság (stud)<input id="pVast" type="number" step="0.1" min="0.2" max="4" value="${p.vastag || 0.8}"></label>`;
     if (it.pts && it.pts.length > 2) h += `<p class="muted">Töréspontok: ${it.pts.length} – a négyzeteket húzva igazíthatod.</p>`;
+    const same = plan.items.filter(i => i.t === it.t).length;
+    if (same > 1) h += `<button class="btn ghost" id="pSame">☑ Mind a(z) ${same} ilyen elem kijelölése</button>`;
+    h += `<p class="muted">Több elem: Shift vagy Ctrl + kattintás, illetve Shift + húzás keretet rajzol. Ctrl+A: minden.</p>`;
     h += `<hr><div class="btns"><button class="btn ghost" id="pDup">⧉ Másolás</button><button class="btn ghost" id="pUp">⬆ Előre</button><button class="btn ghost" id="pDn">⬇ Hátra</button><button class="btn red" id="pDel">🗑 Törlés</button></div></div>`;
     props.innerHTML = h;
 
@@ -729,6 +803,7 @@
     props.querySelectorAll('[data-rr]').forEach(b => b.onclick = () => { push(); it.r = ((it.r || 0) + +b.dataset.rr + 360) % 360; renderItems(); renderOverlay(); renderProps(); });
     $('#pDup').onclick = duplicate;
     $('#pDel').onclick = removeSel;
+    if ($('#pSame')) $('#pSame').onclick = selectSameType;
     $('#pUp').onclick = () => { push(); const i = plan.items.indexOf(it); plan.items.splice(i, 1); plan.items.push(it); renderItems(); };
     $('#pDn').onclick = () => { push(); const i = plan.items.indexOf(it); plan.items.splice(i, 1); plan.items.unshift(it); renderItems(); };
   }
@@ -769,13 +844,50 @@
   }
   const rotPanel = () => `<label>A térkép elforgatása: <b id="rotV">${-plan.crop.rot}°</b><input type="range" id="rotSl" min="-180" max="180" step="1" value="${-plan.crop.rot}"></label>${ROT_BTNS}`;
 
+  /** Több kijelölt elem közös tulajdonságai. */
+  function renderMultiProps() {
+    const list = selItems();
+    const byType = {};
+    list.forEach(i => { (byType[i.t] = byType[i.t] || []).push(i); });
+    const types = Object.keys(byType);
+    const scal = list.filter(scalable);
+    const avg = scal.length ? scal.reduce((a, i) => a + (i.s || 1), 0) / scal.length : 1;
+    const allTabla = list.every(i => K.isTabla(K.byId[i.t]));
+    const allSpeed = types.length === 1 && types[0] === 'sebesseg';
+    let h = `<div class="props"><h3>${list.length} elem kijelölve</h3>
+      <div class="kat-list" style="max-height:220px">${types.map(t => `<label style="justify-content:space-between"><span style="display:flex;gap:8px;align-items:center">${miniSVG(K.byId[t])}<span>${esc(K.byId[t].nev)} <b>× ${byType[t].length}</b></span></span><button type="button" class="btn sm ghost" data-only="${t}" title="Csak ezek maradjanak kijelölve">csak ezek</button></label>`).join('')}</div>
+      <button class="btn ghost" id="mSame">☑ Az összes azonos típusú kijelölése a terven</button>`;
+    if (scal.length) h += `<hr><label>Méret (mind): <b id="msV">${Math.round(avg * 100)}%</b><input type="range" id="msSl" min="0.2" max="4" step="0.05" value="${avg.toFixed(2)}"></label>
+      <div class="btns"><button class="btn ghost" data-msz="0.9">−10%</button><button class="btn ghost" data-msz="1" data-abs="1">100%</button><button class="btn ghost" data-msz="1.1">+10%</button></div>`;
+    if (list.some(i => i.x !== undefined)) h += `<label>Forgatás (mind, a saját helyén)</label><div class="btns"><button class="btn ghost" data-mr="-90">↺ 90°</button><button class="btn ghost" data-mr="180">180°</button><button class="btn ghost" data-mr="90">↻ 90°</button></div>`;
+    if (allSpeed) h += `<label>Sebesség (mind)<select id="mNum"><option value="">– vegyes –</option>${KAT.sebessegek.map(n => `<option>${n}</option>`).join('')}</select></label>`;
+    if (allTabla) h += `<label>Kiegészítő tábla (mind)<select id="mPl"><option value="-">– változatlan –</option><option value="">nincs</option><option value="50 m">50 m</option><option value="100 m">100 m</option><option value="tarcsa">jelzőőr tárcsával</option></select></label>`;
+    h += `<hr><div class="btns"><button class="btn ghost" id="mDup">⧉ Másolás</button><button class="btn ghost" id="mNone">Kijelölés megszüntetése</button><button class="btn red" id="mDel">🗑 Mind törlése (${list.length})</button></div>
+      <p class="muted">Húzással az összes kijelölt elem együtt mozog. Del: törlés · nyilak: igazítás · R: forgatás · + / −: méret.</p></div>`;
+    props.innerHTML = h;
+    props.querySelectorAll('[data-only]').forEach(b => b.onclick = () => { sels.clear(); byType[b.dataset.only].forEach(i => sels.add(i.id)); renderOverlay(); renderProps(); });
+    $('#mSame').onclick = selectSameType;
+    const sl = $('#msSl');
+    if (sl) {
+      sl.addEventListener('pointerdown', () => push());
+      sl.addEventListener('input', () => { scaleAll(scal, +sl.value, true, false); $('#msV').textContent = Math.round(+sl.value * 100) + '%'; });
+      props.querySelectorAll('[data-msz]').forEach(b => b.onclick = () => { scaleAll(scal, +b.dataset.msz, !!b.dataset.abs); renderProps(); });
+    }
+    props.querySelectorAll('[data-mr]').forEach(b => b.onclick = () => rotateEach(list, +b.dataset.mr));
+    if ($('#mNum')) $('#mNum').onchange = e => { if (!e.target.value) return; push(); list.forEach(i => { i.p = i.p || {}; i.p.num = +e.target.value; }); renderItems(); renderOverlay(); };
+    if ($('#mPl')) $('#mPl').onchange = e => { if (e.target.value === '-') return; push(); list.forEach(i => { i.p = i.p || {}; i.p.plate = e.target.value; }); renderItems(); renderOverlay(); };
+    $('#mDup').onclick = duplicate;
+    $('#mDel').onclick = removeSel;
+    $('#mNone').onclick = () => { sels.clear(); renderOverlay(); renderProps(); };
+  }
+
   // ── Nézetváltás ───────────────────────────────────────────────────
   function switchMode(m) {
     if (m === 'plan' && !plan.crop) { toast('Előbb jelöld ki a térképen a tervezendő utcarészt (Új kivágás).', 'warn'); return; }
     mode = m;
     $('#mMap').setAttribute('aria-pressed', String(m === 'map'));
     $('#mPlan').setAttribute('aria-pressed', String(m === 'plan'));
-    sel = null;
+    sels.clear();
     setTool({ kind: 'select' });
     render(); renderProps();
   }
