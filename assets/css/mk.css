@@ -374,3 +374,5 @@ tr.clickable:hover td, tr.clickable:focus-visible td { background: var(--surface
 .pos { color: #4ade80; }
 [data-theme="light"] .neg { color: #b4232a; }
 [data-theme="light"] .pos { color: #15803d; }
+.ber-kep { max-height: 64vh; overflow: auto; border: 1px solid var(--beton-3); border-radius: 8px; background: #fff; display: grid; place-items: center; min-height: 160px; color: #333; }
+.ber-kep img { width: 100%; height: auto; display: block; }
