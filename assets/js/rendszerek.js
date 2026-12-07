@@ -521,3 +521,60 @@ async function pageLakossagi(main) {
     }
   };
 }
+
+// ── Csak Discordra kerülő üzenet (vezetőség) ─────────────────────────
+async function pageDcUzenet(main) {
+  main.innerHTML = `<div class="page-head"><h2>📣 Discord-üzenet</h2><button class="btn" id="dNew">＋ Új üzenet</button></div>
+    <p class="intro">Tájékoztatás bármelyik csatornába (pl. #útinfó), ami csak a Discordon jelenik meg, a weboldalon nem. Az elküldött üzenetet később szerkesztheted vagy törölheted.</p>
+    <div class="items" id="dList"><div class="skeleton"></div></div>`;
+  let D;
+  try { D = await api('/dcuzenet'); } catch (err) { document.getElementById('dList').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+  const nev = k => D.csatornak.find(c => c.key === k)?.nev || k;
+  const list = document.getElementById('dList');
+  list.innerHTML = D.rows.length ? D.rows.map(m => `<details class="item" data-id="${m.id}"><summary><span aria-hidden="true">📣</span><span class="grow"><span class="title">${esc(m.title || (m.body || '').slice(0, 80))}</span><span class="meta"> — #${esc(nev(m.csatorna))}, ${esc(m.created_by_name || '')}, ${fmt.ago(m.created_at)}</span></span></summary>
+      <div class="body">${m.body ? `<div class="text">${esc(m.body)}</div>` : ''}<div class="actions"><button class="linkbtn" data-a="edit">Szerkesztés</button><button class="linkbtn danger" data-a="del">Törlés a Discordról</button><span class="small muted">${fmt.dt(m.created_at)}${m.updated_at - m.created_at > 5000 ? ', szerkesztve' : ''}</span></div></div></details>`).join('')
+    : '<div class="empty"><strong>Még nem küldtél ilyen üzenetet.</strong>Az „＋ Új üzenet” gombbal írhatsz bármelyik csatornába.</div>';
+  const reload = () => pageDcUzenet(main);
+  const dialog = m => {
+    const ch = m?.csatorna || D.csatornak.find(c => c.key === 'utinfo')?.key || D.csatornak[0]?.key;
+    const ctx = { mode: 'post', banners: META.banners, defaultHead: D.csatornak.find(c => c.key === ch)?.head || '', opts: m?.opts || {}, editing: !!m };
+    openDialog(m ? 'Discord-üzenet szerkesztése' : 'Új Discord-üzenet', `<div class="compose"><div><form class="form" id="dcF">
+      <div class="field"><label>Csatorna</label><select name="csatorna" ${m ? 'disabled' : ''}>${D.csatornak.map(c => `<option value="${c.key}" ${c.key === ch ? 'selected' : ''}>#${esc(c.nev)}</option>`).join('')}</select>${m ? '<span class="small muted">Elküldött üzenet csatornája nem változtatható.</span>' : ''}</div>
+      <div class="field"><label>Cím</label><input name="title" maxlength="250" value="${esc(m?.title || '')}" placeholder="pl. Új: hibabejelentés a weboldalon"></div>
+      <div class="field"><label>Szöveg</label><textarea name="body" rows="7" maxlength="4000" placeholder="Discord-formázás használható: **félkövér**, *dőlt*, [link](https://…)">${esc(m?.body || '')}</textarea></div>
+      ${m ? '' : RZ.fileBox('Kép csatolása (nem kötelező, max. 8 MB)')}
+      ${MKEmbed.html(ctx)}
+      <div class="form-actions"><button class="btn discord">${m ? 'Mentés' : 'Küldés a Discordra'}</button><span class="small muted">A weboldalon nem jelenik meg.</span></div></form></div>
+      <div class="pv"><h4>Így fog kinézni a Discordon</h4><div id="pv"></div></div></div>`, true);
+    const f = document.getElementById('dcF');
+    let fileUrl = null;
+    const fi = f.querySelector('input[type=file]');
+    if (fi) fi.onchange = () => { const x = fi.files[0]; if (x && x.size > 8 * 1024 * 1024) { toast('A kép legfeljebb 8 MB lehet.', 'err'); fi.value = ''; } fileUrl = fi.files[0] ? URL.createObjectURL(fi.files[0]) : null; f.querySelector('.fname').textContent = fi.files[0]?.name || 'Kép csatolása (nem kötelező, max. 8 MB)'; editor.refresh(); };
+    const editor = MKEmbed.bind(f, document.getElementById('pv'), ctx, () => ({
+      title: f.title.value, body: f.body.value, head: D.csatornak.find(c => c.key === f.csatorna.value)?.head || '', color: '#ef7a14',
+      username: `Mezőkovácsházi Mérnökség • ${m?.created_by_name || USER.username}`, avatar: null, fileUrl,
+    }));
+    f.onsubmit = ev => {
+      ev.preventDefault();
+      if (!f.title.value.trim() && !f.body.value.trim()) return toast('Adj meg címet vagy szöveget.', 'warn');
+      RZ.busy(f.querySelector('.btn'), async () => {
+        const opts = editor.getOpts();
+        if (m) await api('/dcuzenet/modosit', { method: 'POST', body: { id: m.id, title: f.title.value, body: f.body.value, opts } });
+        else {
+          const fd = new FormData();
+          fd.append('csatorna', f.csatorna.value); fd.append('title', f.title.value); fd.append('body', f.body.value); fd.append('opts', JSON.stringify(opts));
+          if (fi?.files[0]) fd.append('file', fi.files[0]);
+          await api('/dcuzenet', { method: 'POST', form: fd });
+        }
+        dlg.close(); toast(m ? 'Mentve, a Discord-üzenet is frissült.' : 'Elküldve a Discordra.'); reload();
+      });
+    };
+  };
+  document.getElementById('dNew').onclick = () => D.csatornak.length ? dialog(null) : toast('Nincs beállított webhook.', 'err');
+  list.onclick = e => {
+    const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+    const m = D.rows.find(x => x.id === e.target.closest('.item').dataset.id);
+    if (a === 'edit') dialog(m);
+    if (a === 'del' && confirm('Törlöd az üzenetet a Discordról?')) RZ.busy(e.target, async () => { await api('/dcuzenet/modosit', { method: 'POST', body: { id: m.id, torol: true } }); toast('Törölve.'); reload(); });
+  };
+}

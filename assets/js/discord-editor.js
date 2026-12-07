@@ -14,7 +14,7 @@
   ];
   const hex = n => '#' + Number(n).toString(16).padStart(6, '0');
   const BRAND = 'Mezőkovácsházi Mérnökség';
-  const EVENT_HEAD = { lezaras: '🚧  Útinfo – lezárás', toborzas: '📣  Toborzás', foglalas: '🎓  Oktatás' };
+  const EVENT_HEAD = { lezaras: '🚧  Útinfo – lezárás', toborzas: '📣  Toborzás', foglalas: '🎓  Oktatás', szolgalat: '🦺  Szolgálat' };
 
   // ── Űrlap ─────────────────────────────────────────────────────────
   function html(ctx) {
@@ -146,7 +146,7 @@
         fields.push({ name: base.type === 'lezaras' ? '⏰ Lezárás kezdete' : '⏰ Kezdés', value: tv(base.start), inline: true });
         fields.push({ name: base.type === 'lezaras' ? '🏁 Feloldás' : '🏁 Vége', value: tv(base.end), inline: true });
       }
-      if (base.type !== 'lezaras' && !o.hideHost) fields.push({ name: base.type === 'foglalas' ? '👤 Oktató' : '👤 Szervező', value: base.host || '—', inline: true });
+      if (base.type !== 'lezaras' && !o.hideHost) fields.push({ name: base.type === 'foglalas' ? '👤 Oktató' : base.type === 'szolgalat' ? '👤 Szolgálatvezető' : '👤 Szervező', value: base.host || '—', inline: true });
       if (base.type !== 'lezaras' && !o.hideSlots) {
         const b = base.booked || 0;
         fields.push({ name: '👥 Létszám', value: base.max > 0 ? `${bar(b, base.max)}  **${b} / ${base.max}** fő` : `**${b}** jelentkező  ·  korlátlan` });

@@ -244,5 +244,32 @@ await call('k', 'POST', '/munkalap/muvelet', { id: lm.id, muvelet: 'kesz', jelen
 await call('sv', 'POST', '/munkalap/muvelet', { id: lm.id, muvelet: 'dontes', elfogad: true });
 ok((await call(null, 'GET', `/lakossagi/statusz?szam=${lb.szam}`)).allapot === 'megoldva', 'munkalap elfogadása → bejelentés megoldva');
 
+
+// ── Szolgálat esemény + csak Discord üzenet ──
+const st0 = Date.now() + 3600e3;
+const sev = await call('sv', 'POST', '/event/create', { type: 'szolgalat', title: 'Esti szolgálat', start_time: st0, end_time: st0 + 3 * 3600e3, max_slots: 4 });
+await call('w', 'POST', '/event/book', { event_id: sev.id });
+await call('v', 'POST', '/event/book', { event_id: sev.id }, 403);
+const pub = await call(null, 'GET', '/events?from=0');
+ok(!pub.some(e => e.type === 'szolgalat'), 'szolgálat nem látszik nyilvánosan', pub);
+const wev = await call('w', 'GET', '/events?from=0');
+ok(wev.some(e => e.id === sev.id && e.my_booking), 'dolgozó látja és jelentkezett');
+await call('w', 'GET', '/dcuzenet', null, 403);
+const dc = await call('sv', 'GET', '/dcuzenet');
+ok(dc.csatornak.some(c => c.key === 'utinfo') && !dc.csatornak.some(c => c.key === 'feladatok'), 'csak beállított csatornák', dc.csatornak.map(c => c.key));
+await call('sv', 'POST', '/dcuzenet', { csatorna: 'nincs', title: 'x' }, 400);
+await call('sv', 'POST', '/dcuzenet', { csatorna: 'utinfo' }, 400);
+n0 = logLen();
+const dfd = new FormData(); dfd.append('csatorna', 'utinfo'); dfd.append('title', 'Új: hibabejelentés'); dfd.append('body', '**Jelezd** a hibát'); dfd.append('opts', JSON.stringify({ color: '#1c4f93', button: { label: 'Bejelentés', url: 'ladanyidaniel.github.io/mk-mernokseg/bejelentes.html' }, ping: 'here' })); dfd.append('file', png, 'x.png');
+const du = await call('sv', 'POST', '/dcuzenet', dfd);
+const dl = logSince(n0).find(l => l.url.includes('/webhooks/0/') && l.method === 'POST');
+ok(dl && dl.multipart && dl.json.content === '@here' && dl.json.embeds[0].color === 0x1c4f93 && dl.json.components?.[0]?.components?.[0]?.url?.startsWith('https://'), 'üzenet a Discordra képpel, gombbal, pinggel', dl?.json);
+const hp = await call(null, 'GET', '/posts?limit=50', null, 401);
+await call('sv', 'POST', '/dcuzenet/modosit', { id: du.id, title: 'Javított cím', body: 'x', opts: {} });
+n0 = logLen();
+await call('sv', 'POST', '/dcuzenet/modosit', { id: du.id, torol: true });
+ok(logSince(n0).some(l => l.method === 'DELETE' && l.url.includes('/webhooks/0/')), 'törlés a Discordról');
+ok((await call('sv', 'GET', '/dcuzenet')).rows.length === 0, 'lista üres törlés után');
+
 console.log(`\n${pass} rendben, ${failn} hiba`);
 process.exit(failn ? 1 : 0);
