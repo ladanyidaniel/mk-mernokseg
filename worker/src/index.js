@@ -2605,17 +2605,17 @@ async function handleBerErtesit(req, env) {
 async function handleBerSajat(req, env) {
   const user = await requireWorker(req, env);
   const cfg = berCfg(await getSettings(env));
-  const { results } = await env.DB.prepare(`SELECT t.*, f.szam, f.datum_tol, f.datum_ig FROM ber_tetelek t JOIN ber_futasok f ON f.id = t.futas_id WHERE t.discord_id = ?1 ORDER BY f.datum_tol DESC LIMIT 60`).bind(user.id).all();
+  const { results } = await env.DB.prepare(`SELECT t.*, f.szam, f.datum_tol, f.datum_ig, f.letrehozta_nev, f.letrehozva FROM ber_tetelek t JOIN ber_futasok f ON f.id = t.futas_id WHERE t.discord_id = ?1 ORDER BY f.datum_tol DESC LIMIT 60`).bind(user.id).all();
   const per = periodDefault(cfg);
   const becsles = (await berSzamitas(env, cfg, per.from, per.to, user.id)).sorok[0] || null;
   const ceg = cegAdat(await getSettings(env));
   if (becsles) { becsles.ado = adoOf(ceg, becsles.osszeg); becsles.netto = becsles.osszeg - becsles.ado; }
   return {
-    ceg: { nev: ceg.nev, adoszam: ceg.adoszam, adozasi_forma: ceg.adozasi_forma, ado_szazalek: ceg.ado_szazalek },
+    ceg: { nev: ceg.nev, adoszam: ceg.adoszam, adozasi_forma: ceg.adozasi_forma, ado_szazalek: ceg.ado_szazalek, cim: ceg.cim },
     idoszak: per, becsles,
     szabalyok: cfg.szabalyok.filter(r => r.aktiv).map(r => ({ nev: r.nev, tipus: r.tipus, ertek: r.ertek, egyseg: BER_FORRASOK[r.forras].egyseg, max: r.max, kuszob: r.kuszob })),
     alapfizetes: cfg.alapfizetes,
-    jegyzekek: results.map(t => { const r = tetelRow(t); return { szam: t.szam, datum_tol: t.datum_tol, datum_ig: t.datum_ig, osszeg: t.osszeg, ado: t.ado || 0, netto: t.netto ?? t.osszeg, alap: t.alap, potlek: t.potlek, bonusz: t.bonusz, korrekcio: t.korrekcio, korrekcio_ok: t.korrekcio_ok, kifizetve: !!t.kifizetve, kifizetve_at: t.kifizetve_at, tetelek: (r.reszletek.tetelek || []).map(x => ({ ...x, reszletek: undefined })) }; }),
+    jegyzekek: results.map(t => { const r = tetelRow(t); return { szam: t.szam, datum_tol: t.datum_tol, datum_ig: t.datum_ig, osszeg: t.osszeg, ado: t.ado || 0, netto: t.netto ?? t.osszeg, alap: t.alap, potlek: t.potlek, bonusz: t.bonusz, korrekcio: t.korrekcio, korrekcio_ok: t.korrekcio_ok, kifizetve: !!t.kifizetve, kifizetve_at: t.kifizetve_at, kifizetve_by: t.kifizetve_by, nev: t.nev, beosztas: t.beosztas, letrehozta_nev: t.letrehozta_nev, letrehozva: t.letrehozva, potlek_szazalek: r.reszletek.potlek_szazalek, tetelek: (r.reszletek.tetelek || []).map(x => ({ ...x, reszletek: undefined })) }; }),
   };
 }
 

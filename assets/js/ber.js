@@ -216,14 +216,14 @@ async function pageBer(main) {
       <div class="panel"><div class="ber-jhead"><div><h3>🧾 ${esc(f.szam)} <span class="badge ${c}">${l}</span></h3>
         <p class="muted">${BER.hu(f.datum_tol)} – ${BER.hu(f.datum_ig)} · rögzítette ${esc(f.letrehozta_nev || '')}, ${fmt.dt(f.letrehozva)}${f.megjegyzes ? ` · ${esc(f.megjegyzes)}` : ''}</p>
         <p class="small muted">Kifizető: ${esc(f.ceg.nev)}${f.ceg.adoszam ? ` · adószám ${esc(f.ceg.adoszam)}` : ''} · adózás: ${f.ceg.adozasi_forma === 'MENTES' ? 'mentes' : f.ceg.ado_szazalek + '%'}</p></div>
-        <div class="form-actions"><button class="btn ghost sm" id="jCsv">⬇ CSV</button>${unnotified ? `<button class="btn discord sm" id="jDm">📨 Értesítés Discordon (${unnotified})</button>` : ''}
+        <div class="form-actions"><button class="btn ghost sm" id="jPng">🖼️ Bérjegyzék képként</button>${unnotified ? `<button class="btn discord sm" id="jDm">📨 Értesítés Discordon (${unnotified})</button>` : ''}
         ${f.tetelek.some(t => !t.kifizetve) ? '<button class="btn green sm" id="jAll">✓ Mind kifizetve</button>' : ''}${USER.isAdmin && !paidN ? '<button class="btn red sm" id="jDel">🗑 Törlés</button>' : ''}</div></div>
         <div class="stats" style="margin:14px 0 0"><div class="stat"><b>${BER.ft(f.osszesen)}</b><span>összesen</span></div><div class="stat"><b>${BER.ft(paidSum)}</b><span>kifizetve</span><small>${paidN}/${f.tetelek.length} fő</small></div><div class="stat"><b>${BER.ft(f.osszesen - paidSum)}</b><span>hátra van</span></div></div></div>
       ${f.allapot !== 'kifizetve' && f.osszesen - paidSum > f.kassza.egyenleg && (f.kassza.bevetel || f.kassza.toke) ? `<div class="callout red" style="display:block;margin:0 0 14px">💼 A kasszában ${BER.ft(f.kassza.egyenleg)} van, a hátralévő kifizetés ${BER.ft(f.osszesen - paidSum)}.</div>` : ''}
       <div class="sheet-wrap"><table class="sheet ber-table"><thead><tr><th style="width:44px">Kifizetve</th><th>Dolgozó</th><th class="num">Alap</th><th class="num">Bónusz</th><th class="num">Korrekció</th><th class="num">${hasAdo ? 'Bruttó' : 'Végösszeg'}</th>${hasAdo ? '<th class="num">Adó</th><th class="num">Nettó</th>' : ''}<th>Ki, mikor fizette</th></tr></thead><tbody>
       ${f.tetelek.map(t => `<tr class="ber-row ${t.kifizetve ? 'paid' : ''}">
         <td><label class="paycheck"><input type="checkbox" data-pay="${t.id}" ${t.kifizetve ? 'checked' : ''} aria-label="${esc(t.nev)} kifizetve"></label></td>
-        <td><button type="button" class="ber-name" data-open="${t.id}" aria-expanded="false"><span class="caret">▸</span> <b>${esc(t.nev)}</b>${t.beosztas ? `<small>${esc(t.beosztas)}</small>` : ''}</button></td>
+        <td><div style="display:flex;align-items:center"><button type="button" class="ber-name" data-open="${t.id}" aria-expanded="false"><span class="caret">▸</span> <b>${esc(t.nev)}</b>${t.beosztas ? `<small>${esc(t.beosztas)}</small>` : ''}</button><button type="button" class="btn ghost sm" data-slip="${t.id}" title="Bérpapír képként" aria-label="${esc(t.nev)} bérpapírja képként" style="margin-right:8px">🧾</button></div></td>
         <td class="num"><div class="cell num">${BER.ft(t.alap + t.potlek)}</div></td><td class="num"><div class="cell num">${BER.ft(t.bonusz)}</div></td>
         <td class="num"><div class="cell num">${t.korrekcio ? `<span title="${esc(t.korrekcio_ok || '')}">${t.korrekcio > 0 ? '+' : ''}${BER.ft(t.korrekcio)}</span>` : '–'}${!t.kifizetve ? ` <button type="button" class="linkbtn" data-kor="${t.id}" aria-label="Korrekció">✏️</button>` : ''}</div></td>
         <td class="num"><div class="cell num"><b>${BER.ft(t.osszeg)}</b></div></td>
@@ -270,15 +270,8 @@ async function pageBer(main) {
       try { await api('/ber/futas/torles', { method: 'POST', body: { id } }); toast('Törölve.'); history.replaceState(null, '', '#ber/jegyzekek'); viewJegyzekek(); }
       catch (e) { toast(e.message, 'err'); }
     });
-    B.querySelector('#jCsv').onclick = () => {
-      const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const lines = [[`${f.ceg.nev}${f.ceg.adoszam ? ' – adószám: ' + f.ceg.adoszam : ''}`].map(q).join(';'),
-        ['Bérjegyzék', 'Időszak', 'Dolgozó', 'Beosztás', 'Alap', 'Pótlék', 'Bónusz', 'Korrekció', 'Korrekció oka', 'Bruttó', 'Adó', 'Nettó', 'Kifizetve', 'Kifizette', 'Kifizetés ideje'].map(q).join(';')];
-      for (const t of f.tetelek) lines.push([f.szam, `${f.datum_tol} – ${f.datum_ig}`, t.nev, t.beosztas, t.alap, t.potlek, t.bonusz, t.korrekcio, t.korrekcio_ok, t.osszeg, t.ado || 0, t.netto ?? t.osszeg, t.kifizetve ? 'igen' : 'nem', t.kifizetve_by, t.kifizetve_at ? fmt.dt(t.kifizetve_at) : ''].map(q).join(';'));
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }));
-      a.download = `${f.szam}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-    };
+    B.querySelector('#jPng').onclick = () => BER.kepDialog(f, null);
+    B.querySelectorAll('[data-slip]').forEach(b => b.onclick = () => BER.kepDialog(f, f.tetelek.find(t => t.id === b.dataset.slip)));
   }
 
   // ── Cég és kassza ───────────────────────────────────────────────
@@ -449,7 +442,7 @@ async function pageFizetes(main) {
     </div>
     <h3 style="margin-top:22px">Korábbi bérjegyzékeim</h3>
     ${d.jegyzekek.length ? `<div class="sheet-wrap"><table class="sheet ber-table"><thead><tr><th>Időszak</th><th class="num">Alap</th><th class="num">Bónusz</th><th class="num">Korrekció</th><th class="num">Összeg</th><th>Állapot</th></tr></thead><tbody>
-      ${d.jegyzekek.map((j, i) => `<tr class="ber-row"><td><button type="button" class="ber-name" data-open="${i}"><span class="caret">▸</span> <b>${BER.hu(j.datum_tol)} – ${BER.hu(j.datum_ig)}</b><small>${esc(j.szam)}</small></button></td>
+      ${d.jegyzekek.map((j, i) => `<tr class="ber-row"><td><div style="display:flex;align-items:center"><button type="button" class="ber-name" data-open="${i}"><span class="caret">▸</span> <b>${BER.hu(j.datum_tol)} – ${BER.hu(j.datum_ig)}</b><small>${esc(j.szam)}</small></button><button type="button" class="btn ghost sm" data-slip="${i}" title="Bérpapír képként" aria-label="Bérpapír képként" style="margin-right:8px">🧾</button></div></td>
         <td class="num"><div class="cell num">${BER.ft(j.alap + j.potlek)}</div></td><td class="num"><div class="cell num">${BER.ft(j.bonusz)}</div></td><td class="num"><div class="cell num">${j.korrekcio ? BER.ft(j.korrekcio) : '–'}</div></td>
         <td class="num"><div class="cell num"><b>${BER.ft(j.netto)}</b>${j.ado ? `<small class="muted" style="display:block">bruttó ${BER.ft(j.osszeg)}</small>` : ''}</div></td>
         <td><div class="cell">${j.kifizetve ? `<span class="badge approved">Kifizetve</span>&nbsp;<small class="muted">${fmt.dt(j.kifizetve_at)}</small>` : '<span class="badge pending">Kifizetésre vár</span>'}</div></td></tr>
@@ -458,4 +451,156 @@ async function pageFizetes(main) {
     const tr = main.querySelector(`[data-d="${btn.dataset.open}"]`); tr.hidden = !tr.hidden;
     btn.querySelector('.caret').textContent = tr.hidden ? '▸' : '▾';
   });
+  main.querySelectorAll('[data-slip]').forEach(btn => btn.onclick = () => {
+    const j = d.jegyzekek[+btn.dataset.slip];
+    const t = { ...j, reszletek: { tetelek: j.tetelek, potlek_szazalek: j.potlek_szazalek } };
+    BER.kepDialog({ szam: j.szam, datum_tol: j.datum_tol, datum_ig: j.datum_ig, letrehozta_nev: j.letrehozta_nev, letrehozva: j.letrehozva, ceg: d.ceg, tetelek: [t] }, t);
+  });
 }
+
+
+// ══════════════════════════════════════════════════════════════════
+//  Bérjegyzék és bérpapír PNG-ben (Discordra küldhető)
+// ══════════════════════════════════════════════════════════════════
+BER.logo = null;
+BER.loadLogo = async () => {
+  if (BER.logo !== null) return BER.logo;
+  try { const t = await (await fetch('assets/img/logo.svg')).text(); BER.logo = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(t))); }
+  catch { BER.logo = ''; }
+  return BER.logo;
+};
+
+BER.svgDoc = async (f, t) => {
+  const W = 1240, PAD = 64, F = "Arial, 'Helvetica Neue', Helvetica, sans-serif";
+  const NAVY = '#0f2342', ORANGE = '#ee7203', INK = '#1a1f29', MUTED = '#5d6573', LINE = '#d9dde3';
+  const X = (s, n) => { s = String(s ?? ''); return esc(s.length > n ? s.slice(0, n - 1) + '…' : s); };
+  const T = (x, y, s, size, o = {}) => `<text x="${x}" y="${y}" font-family="${F}" font-size="${size}" font-weight="${o.w || 400}" fill="${o.c || INK}" text-anchor="${o.a || 'start'}"${o.ls ? ` letter-spacing="${o.ls}"` : ''}>${s}</text>`;
+  const ft = BER.ft, logo = await BER.loadLogo();
+  const c = f.ceg || {}, now = new Date();
+  const hasAdo = f.tetelek.some(x => x.ado);
+  const cim = t ? 'BÉRPAPÍR' : 'BÉRJEGYZÉK';
+  let y = 0, body = '';
+  // fejléc sáv
+  body += `<rect width="${W}" height="150" fill="${NAVY}"/><rect y="150" width="${W}" height="8" fill="${ORANGE}"/>`;
+  if (logo) body += `<image href="${logo}" x="${PAD}" y="34" width="82" height="82"/>`;
+  body += T(PAD + 104, 74, X(c.nev || 'Mezőkovácsházi Mérnökség', 40), 30, { w: 700, c: '#fff' });
+  body += T(PAD + 104, 106, 'Magyar Közút · ' + (t ? 'Munkabér-elszámolás' : 'Bérkifizetési összesítő'), 18, { c: '#c9d3e3' });
+  body += T(W - PAD, 72, cim, 34, { w: 700, c: '#fff', a: 'end', ls: 3 });
+  body += T(W - PAD, 106, X(f.szam, 30), 20, { w: 700, c: ORANGE, a: 'end' });
+  y = 200;
+  // adatblokk
+  const meta = [
+    ['Kifizető', c.nev || '—'], ['Adószám', c.adoszam || '—'],
+    ['Székhely', c.cim || '—'], ['Adózási forma', c.adozasi_forma === 'ADOZO' ? `adózó (${String(c.ado_szazalek).replace('.', ',')}%)` : 'mentes'],
+    ['Elszámolási időszak', `${BER.hu(f.datum_tol)} – ${BER.hu(f.datum_ig)}`], ['Kiállította', `${f.letrehozta_nev || '—'}, ${fmt.date ? fmt.date(f.letrehozva) : new Date(f.letrehozva).toLocaleDateString('hu-HU')}`],
+  ];
+  if (t) meta.push(['Munkavállaló', t.nev], ['Beosztás', t.beosztas || '—']);
+  meta.forEach(([k, v], i) => {
+    const cx = PAD + (i % 2) * ((W - 2 * PAD) / 2), cy = y + Math.floor(i / 2) * 58;
+    body += T(cx, cy, k.toUpperCase(), 13, { c: MUTED, w: 700, ls: 1 }) + T(cx, cy + 26, X(v, 44), 21, { w: 700 });
+  });
+  y += Math.ceil(meta.length / 2) * 58 + 18;
+  body += `<line x1="${PAD}" y1="${y}" x2="${W - PAD}" y2="${y}" stroke="${LINE}" stroke-width="2"/>`;
+  y += 40;
+
+  if (!t) {
+    // ── összesítő táblázat
+    const cols = hasAdo
+      ? [['Munkavállaló', PAD, 'start', 26], ['Alap', 560, 'end'], ['Bónusz', 690, 'end'], ['Bruttó', 820, 'end'], ['Adó', 930, 'end'], ['Nettó', 1060, 'end'], ['Kifizetve', W - PAD, 'end']]
+      : [['Munkavállaló', PAD, 'start', 30], ['Alap', 620, 'end'], ['Bónusz', 760, 'end'], ['Korrekció', 900, 'end'], ['Összeg', 1040, 'end'], ['Kifizetve', W - PAD, 'end']];
+    body += `<rect x="${PAD - 14}" y="${y - 28}" width="${W - 2 * PAD + 28}" height="42" rx="6" fill="${NAVY}"/>`;
+    cols.forEach(([h, x, a]) => { body += T(x, y, h.toUpperCase(), 13, { c: '#fff', w: 700, a, ls: 1 }); });
+    y += 44;
+    f.tetelek.forEach((r, i) => {
+      if (i % 2) body += `<rect x="${PAD - 14}" y="${y - 30}" width="${W - 2 * PAD + 28}" height="52" fill="#f3f5f8"/>`;
+      const paid = r.kifizetve ? (r.kifizetve_at ? new Date(r.kifizetve_at).toLocaleDateString('hu-HU', { month: '2-digit', day: '2-digit' }) : 'igen') : '—';
+      body += T(PAD, y - 4, X(r.nev, cols[0][3]), 19, { w: 700 }) + T(PAD, y + 16, X(r.beosztas || '', 40), 13, { c: MUTED });
+      const vals = hasAdo
+        ? [ft(r.alap + r.potlek), ft(r.bonusz + r.korrekcio), ft(r.osszeg), '−' + ft(r.ado), ft(r.netto)]
+        : [ft(r.alap + r.potlek), ft(r.bonusz), r.korrekcio ? (r.korrekcio > 0 ? '+' : '') + ft(r.korrekcio) : '–', ft(r.osszeg)];
+      vals.forEach((v, k) => { body += T(cols[k + 1][1], y + 4, v, 18, { w: k === vals.length - 1 ? 700 : 400, a: 'end' }); });
+      body += T(W - PAD, y + 4, r.kifizetve ? `✓ ${paid}` : 'függőben', 16, { w: 700, a: 'end', c: r.kifizetve ? '#15803d' : '#a16207' });
+      y += 52;
+    });
+    const sum = k => f.tetelek.reduce((a, r) => a + (k(r) || 0), 0);
+    const paidSum = f.tetelek.filter(r => r.kifizetve).reduce((a, r) => a + (r.netto ?? r.osszeg), 0);
+    y += 6;
+    body += `<line x1="${PAD - 14}" y1="${y - 26}" x2="${W - PAD + 14}" y2="${y - 26}" stroke="${INK}" stroke-width="2.5"/>`;
+    body += T(PAD, y + 4, `Összesen (${f.tetelek.length} fő)`, 19, { w: 700 });
+    const tot = hasAdo ? [sum(r => r.alap + r.potlek), sum(r => r.bonusz + r.korrekcio), sum(r => r.osszeg), -sum(r => r.ado), sum(r => r.netto)] : [sum(r => r.alap + r.potlek), sum(r => r.bonusz), sum(r => r.korrekcio), sum(r => r.osszeg)];
+    tot.forEach((v, k) => { body += T(cols[k + 1][1], y + 4, (v < 0 ? '−' + ft(-v) : ft(v)), 18, { w: 700, a: 'end' }); });
+    y += 56;
+    // kiemelt összesítő doboz
+    const nKif = f.tetelek.filter(r => r.kifizetve).length;
+    body += `<rect x="${PAD}" y="${y}" width="${W - 2 * PAD}" height="96" rx="10" fill="#fff7ed" stroke="${ORANGE}" stroke-width="2"/>`;
+    body += T(PAD + 26, y + 40, 'KIFIZETENDŐ ÖSSZESEN', 14, { c: MUTED, w: 700, ls: 1 }) + T(PAD + 26, y + 76, ft(sum(r => r.netto ?? r.osszeg)), 32, { w: 700 });
+    body += T(W / 2 + 20, y + 40, 'EBBŐL KIFIZETVE', 14, { c: MUTED, w: 700, ls: 1 }) + T(W / 2 + 20, y + 76, `${ft(paidSum)}  (${nKif}/${f.tetelek.length} fő)`, 26, { w: 700, c: nKif === f.tetelek.length ? '#15803d' : INK });
+    y += 136;
+  } else {
+    // ── bérpapír: tételes elszámolás
+    const lines = (t.reszletek?.tetelek || []).filter(x => x.osszeg || x.szabaly === '_alap');
+    body += `<rect x="${PAD - 14}" y="${y - 28}" width="${W - 2 * PAD + 28}" height="42" rx="6" fill="${NAVY}"/>`;
+    [['Megnevezés', PAD, 'start'], ['Mennyiség', 700, 'end'], ['Egységár', 900, 'end'], ['Összeg', W - PAD, 'end']].forEach(([h, x, a]) => { body += T(x, y, h.toUpperCase(), 13, { c: '#fff', w: 700, a, ls: 1 }); });
+    y += 46;
+    const row = (a, b, cc, d, o = {}) => { body += T(PAD, y, a, 19, { w: o.w || 400, c: o.c }) + T(700, y, b, 18, { a: 'end', c: MUTED }) + T(900, y, cc, 18, { a: 'end', c: MUTED }) + T(W - PAD, y, d, 19, { a: 'end', w: 700, c: o.c }); body += `<line x1="${PAD - 14}" y1="${y + 16}" x2="${W - PAD + 14}" y2="${y + 16}" stroke="${LINE}"/>`; y += 46; };
+    const alap = lines.filter(x => x.tipus === 'alap'), bon = lines.filter(x => x.tipus !== 'alap');
+    alap.forEach(x => row(X(x.nev, 40), x.szabaly === '_alap' ? '' : `${BER.num(x.mennyiseg)} ${x.egyseg}`, x.szabaly === '_alap' ? '' : ft(x.egysegar), ft(x.osszeg)));
+    if (t.potlek) row(`Beosztási pótlék (${t.reszletek?.potlek_szazalek || ''}%)`, '', '', ft(t.potlek));
+    if (bon.length) { body += T(PAD, y - 10, 'BÓNUSZOK', 13, { c: MUTED, w: 700, ls: 1 }); y += 18; bon.forEach(x => row(X(x.nev, 40), `${BER.num(x.mennyiseg)} ${x.egyseg}`, ft(x.egysegar), ft(x.osszeg))); }
+    if (t.korrekcio) row(X(`Korrekció – ${t.korrekcio_ok || ''}`, 52), '', '', (t.korrekcio > 0 ? '+' : '−') + ft(Math.abs(t.korrekcio)), { c: t.korrekcio > 0 ? '#15803d' : '#b4232a' });
+    y += 10;
+    body += `<rect x="${PAD}" y="${y}" width="${W - 2 * PAD}" height="${t.ado ? 150 : 96}" rx="10" fill="#fff7ed" stroke="${ORANGE}" stroke-width="2"/>`;
+    if (t.ado) {
+      body += T(PAD + 26, y + 38, 'Bruttó', 18, { c: MUTED }) + T(W - PAD - 26, y + 38, ft(t.osszeg), 20, { a: 'end', w: 700 });
+      body += T(PAD + 26, y + 72, `Levont adó (${c.ado_szazalek}%)`, 18, { c: MUTED }) + T(W - PAD - 26, y + 72, '−' + ft(t.ado), 20, { a: 'end', w: 700 });
+      body += T(PAD + 26, y + 122, 'NETTÓ KIFIZETÉS', 15, { c: MUTED, w: 700, ls: 1 }) + T(W - PAD - 26, y + 124, ft(t.netto), 34, { a: 'end', w: 700 });
+      y += 150;
+    } else {
+      body += T(PAD + 26, y + 58, 'KIFIZETÉS ÖSSZESEN', 15, { c: MUTED, w: 700, ls: 1 }) + T(W - PAD - 26, y + 62, ft(t.netto ?? t.osszeg), 34, { a: 'end', w: 700 });
+      y += 96;
+    }
+    y += 34;
+    body += T(PAD, y, t.kifizetve ? `✓ Kifizetve: ${new Date(t.kifizetve_at).toLocaleString('hu-HU', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })} – kifizette: ${X(t.kifizetve_by, 30)}` : 'Állapot: kifizetésre vár', 19, { w: 700, c: t.kifizetve ? '#15803d' : '#a16207' });
+    y += 50;
+  }
+  // aláírások
+  y += 30;
+  const sig = (x, label, name) => `<line x1="${x}" y1="${y}" x2="${x + 400}" y2="${y}" stroke="${INK}" stroke-width="1.5"/>` + T(x + 200, y + 26, label, 15, { a: 'middle', c: MUTED }) + (name ? T(x + 200, y - 12, X(name, 36), 20, { a: 'middle', w: 700 }) : '');
+  body += sig(PAD, 'Kiállította', f.letrehozta_nev) + sig(W - PAD - 400, t ? 'Átvette (munkavállaló)' : 'Jóváhagyta (mérnökségvezető)', t ? '' : '');
+  y += 80;
+  body += `<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="${LINE}"/>`;
+  body += T(PAD, y + 34, X(`${c.nev || ''}${c.adoszam ? ' · adószám: ' + c.adoszam : ''}${c.cim ? ' · ' + c.cim : ''}`, 90), 14, { c: MUTED });
+  body += T(W - PAD, y + 34, `Készült: ${now.toLocaleString('hu-HU', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}`, 14, { c: MUTED, a: 'end' });
+  const H = y + 60;
+  return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#fff"/>${body}</svg>`, W, H };
+};
+
+BER.png = async (f, t, scale = 1.5) => {
+  const { svg, W, H } = await BER.svgDoc(f, t);
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  try {
+    const img = new Image();
+    await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('A kép előállítása nem sikerült.')); img.src = url; });
+    const cv = document.createElement('canvas');
+    cv.width = W * scale; cv.height = H * scale;
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    return await new Promise(ok => cv.toBlob(ok, 'image/png'));
+  } finally { URL.revokeObjectURL(url); }
+};
+
+BER.kepDialog = async (f, t) => {
+  const name = (t ? `Berpapir ${f.szam} ${t.nev}` : `Berjegyzek ${f.szam}`).replace(/[^\p{L}\p{N} ._-]+/gu, '').trim() + '.png';
+  openDialog(t ? `Bérpapír – ${t.nev}` : `Bérjegyzék – ${f.szam}`, '<div class="ber-kep"><span class="spinner"></span> Kép készítése…</div>', true);
+  let blob;
+  try { blob = await BER.png(f, t); } catch (e) { document.getElementById('dlgBody').innerHTML = `<p>${esc(e.message)}</p>`; return; }
+  const url = URL.createObjectURL(blob);
+  const canCopy = !!(navigator.clipboard && window.ClipboardItem);
+  document.getElementById('dlgBody').innerHTML = `<div class="ber-kep"><img src="${url}" alt="${esc(t ? 'Bérpapír' : 'Bérjegyzék')} előnézete"></div>
+    <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><span class="small muted">Discordon: másold a képet, és illeszd be (Ctrl+V) a beszélgetésbe, vagy töltsd le és csatold.</span>
+    <span style="display:flex;gap:8px">${canCopy ? '<button class="btn ghost" id="kCopy">📋 Kép másolása</button>' : ''}<a class="btn" id="kDl" href="${url}" download="${esc(name)}">⬇ Letöltés (PNG)</a></span></div>`;
+  document.getElementById('kCopy')?.addEventListener('click', async () => {
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast('A kép a vágólapon van – illeszd be Discordon Ctrl+V-vel.'); }
+    catch { toast('A böngésző nem engedte a másolást – töltsd le a képet.', 'warn'); }
+  });
+  dlg.addEventListener('close', () => setTimeout(() => URL.revokeObjectURL(url), 1000), { once: true });
+};
