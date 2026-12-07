@@ -9,8 +9,8 @@
   <meta property="og:description" content="Élő útinfo, oktatások és toborzás egy helyen.">
   <meta property="og:image" content="assets/img/ejszakai-muszak.jpg">
   <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/mk.css?v=7">
-  <script src="assets/js/mk.js?v=7"></script>
+  <link rel="stylesheet" href="assets/css/mk.css?v=11">
+  <script src="assets/js/mk.js?v=8"></script>
   <style>
     /* ── Nyitó rész: bal oldalt bemutatkozás, jobb oldalt az élő Útinfo tábla ── */
     .hero { padding: 56px 0 40px; }
@@ -112,7 +112,7 @@
       <article class="sign utinfo-sign" id="utinfo" aria-labelledby="utinfoTitle">
         <header><h2 id="utinfoTitle">Útinfo</h2><span id="utinfoClock"></span></header>
         <div id="roads" style="flex:1;display:flex;flex-direction:column"><div class="road-clear"><span class="spinner"></span></div></div>
-        <div class="sign-foot"><span>Frissül percenként</span><span>A Discord #útinfo csatornán is megjelenik</span></div>
+        <div class="sign-foot"><span>Frissül percenként</span><a href="utinfo.html" style="color:inherit;font-weight:700">Élő térkép →</a></div>
       </article>
     </div>
   </section>
@@ -181,7 +181,7 @@
 
 <script>
 const { api, esc, fmt, toast, loginUrl } = MK;
-let events = [];
+let events = [], live = [];
 let filter = 'all';
 
 function tick() {
@@ -191,7 +191,7 @@ function tick() {
 
 function renderRoads() {
   const now = Date.now();
-  const roads = events.filter(e => e.type === 'lezaras' && e.end_time >= now).slice(0, 4);
+  const roads = [...live, ...events.filter(e => e.type === 'lezaras' && e.end_time >= now)].sort((a, b) => a.start_time - b.start_time).slice(0, 4);
   const box = document.getElementById('roads');
   if (!roads.length) {
     box.innerHTML = `<div class="road-clear"><b>Szabad az út</b><span>Jelenleg nincs útlezárás Mezőkovácsházán.</span></div>`;
@@ -199,10 +199,10 @@ function renderRoads() {
   }
   box.innerHTML = `<ul class="road-list">${roads.map(r => {
     const active = r.start_time <= now;
-    return `<li>
+    return `<li${r.live ? ` onclick="location.href='utinfo.html#${r.id}'" style="cursor:pointer"` : ''}>
       <span class="no-entry ${active ? '' : 'soon'}" title="${active ? 'Lezárva' : 'Hamarosan'}"></span>
       <div><strong>${esc(r.title)}</strong>
-        <div class="det">${active ? `Lezárva ${fmt.time(r.end_time)}-ig${new Date(r.end_time).toDateString() !== new Date().toDateString() ? ' (' + fmt.dt(r.end_time) + ')' : ''}` : `Lezárás kezdete: ${fmt.dt(r.start_time)}`}
+        <div class="det">${active ? !r.end_time ? 'Lezárva visszavonásig' : `Lezárva ${fmt.time(r.end_time)}-ig${new Date(r.end_time).toDateString() !== new Date().toDateString() ? ' (' + fmt.dt(r.end_time) + ')' : ''}` : `Lezárás kezdete: ${fmt.dt(r.start_time)}`}
         ${r.description ? `<p>${esc(r.description)}</p>` : ''}</div></div></li>`;
   }).join('')}</ul>`;
 }
@@ -251,7 +251,7 @@ function renderEvents() {
 
 function renderFacts() {
   const now = Date.now();
-  document.getElementById('fLezaras').textContent = events.filter(e => e.type === 'lezaras' && e.start_time <= now).length;
+  document.getElementById('fLezaras').textContent = events.filter(e => e.type === 'lezaras' && e.start_time <= now).length + live.filter(e => e.start_time <= now).length;
   document.getElementById('fEsemeny').textContent = events.filter(e => e.type !== 'lezaras').length;
   const free = events.filter(e => e.type === 'foglalas' && e.max_slots > 0).reduce((s, e) => s + Math.max(0, e.max_slots - e.booked), 0);
   const unlimited = events.some(e => e.type === 'foglalas' && !e.max_slots);
@@ -260,7 +260,9 @@ function renderFacts() {
 
 async function load() {
   try {
-    events = await api('/events?from=' + Date.now());
+    const [ev, ui] = await Promise.all([api('/events?from=' + Date.now()), api('/utinfo').catch(() => null)]);
+    events = ev;
+    live = ui ? [...ui.aktiv, ...ui.kozelgo].map(l => ({ id: l.id, live: true, title: l.cim, description: [l.helyszin, l.leiras].filter(Boolean).join(' – '), start_time: l.kezdete, end_time: l.vege })) : [];
   } catch (err) {
     document.getElementById('events').innerHTML = `<div class="empty"><strong>Az események most nem tölthetők be.</strong>${esc(err.message)}</div>`;
     document.getElementById('roads').innerHTML = `<div class="road-clear"><span>Az útinfo most nem elérhető.</span></div>`;

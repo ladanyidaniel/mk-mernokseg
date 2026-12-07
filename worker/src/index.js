@@ -126,7 +126,7 @@ const EVENT_TYPES = {
 };
 
 // Ha egy webhook-kulcs nincs megadva, ezekre esik vissza.
-const WH_FALLBACK = { toborzas: 'utinfo', tickets: 'log', projektek: 'log', muszaki: 'projektek', eredmenyek: 'palyazatok' };
+const WH_FALLBACK = { feladatok: 'projektek', szolgalatban: 'szolgalati', jarmuvek: 'log', lakossagi: 'log', oktatas: 'log', toborzas: 'utinfo', tickets: 'log', projektek: 'log', muszaki: 'projektek', eredmenyek: 'palyazatok' };
 
 // ======================================================================
 //  Segédfüggvények
@@ -345,6 +345,21 @@ async function initDB(env) {
     `CREATE INDEX IF NOT EXISTS idx_bert_futas ON ber_tetelek(futas_id)`,
     `CREATE INDEX IF NOT EXISTS idx_bert_user ON ber_tetelek(discord_id)`,
     `CREATE TABLE IF NOT EXISTS kassza (id TEXT PRIMARY KEY, tipus TEXT, osszeg INTEGER, leiras TEXT, letrehozta TEXT, letrehozta_nev TEXT, ido INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS szolgalat (id TEXT PRIMARY KEY, user_id TEXT, nev TEXT, kezdete INTEGER, vege INTEGER, jarmu_id TEXT, forras TEXT, post_id TEXT, megjegyzes TEXT, lezarta TEXT, km_kezd REAL, km_veg REAL)`,
+    `CREATE INDEX IF NOT EXISTS idx_szolg_user ON szolgalat(user_id, kezdete)`,
+    `CREATE INDEX IF NOT EXISTS idx_szolg_nyitott ON szolgalat(vege)`,
+    `CREATE TABLE IF NOT EXISTS munkalapok (id TEXT PRIMARY KEY, szam TEXT, cim TEXT, leiras TEXT, helyszin TEXT, x REAL, z REAL, prioritas TEXT, allapot TEXT, kiadta TEXT, kiadta_nev TEXT, felelos TEXT, felelos_nev TEXT, hatarido TEXT, letrehozva INTEGER, frissitve INTEGER, atvett_at INTEGER, kesz_at INTEGER, dontes_at INTEGER, dontes_by TEXT, dontes_megj TEXT, jelentes TEXT, forras TEXT, kep_key TEXT, kep_msg_id TEXT, discord_key TEXT, discord_message_id TEXT)`,
+    `CREATE INDEX IF NOT EXISTS idx_ml_felelos ON munkalapok(felelos, allapot)`,
+    `CREATE TABLE IF NOT EXISTS lezarasok (id TEXT PRIMARY KEY, cim TEXT, leiras TEXT, tipus TEXT, helyszin TEXT, tereles TEXT, geo TEXT, kezdete INTEGER, vege INTEGER, terv_id TEXT, allapot TEXT, letrehozta TEXT, letrehozta_nev TEXT, letrehozva INTEGER, feloldva_at INTEGER, feloldva_by TEXT, has_kep INTEGER DEFAULT 0, discord_key TEXT, discord_message_id TEXT)`,
+    `CREATE TABLE IF NOT EXISTS jarmu_tipusok (id TEXT PRIMARY KEY, nev TEXT, gyarto TEXT, evjarat INTEGER, kategoria TEXT, modell_nev TEXT, adatok TEXT, megjegyzes TEXT, sort INTEGER DEFAULT 100)`,
+    `CREATE TABLE IF NOT EXISTS jarmuvek (id TEXT PRIMARY KEY, tipus_id TEXT, rendszam TEXT, felelos TEXT, felelos_nev TEXT, allapot TEXT, km REAL DEFAULT 0, megjegyzes TEXT, letrehozva INTEGER, frissitve INTEGER, forras TEXT)`,
+    `CREATE TABLE IF NOT EXISTS jarmu_naplo (id TEXT PRIMARY KEY, jarmu_id TEXT, user_id TEXT, nev TEXT, tipus TEXT, honnan TEXT, hova TEXT, km_kezd REAL, km_veg REAL, km REAL, leiras TEXT, osszeg INTEGER, ido INTEGER, szolgalat_id TEXT, kep_key TEXT, kep_msg_id TEXT)`,
+    `CREATE INDEX IF NOT EXISTS idx_jn_jarmu ON jarmu_naplo(jarmu_id, ido)`,
+    `CREATE TABLE IF NOT EXISTS kepzesek (id TEXT PRIMARY KEY, cim TEXT, leiras TEXT, anyag TEXT, role_id TEXT, kuszob INTEGER DEFAULT 80, varakozas_ora INTEGER DEFAULT 24, aktiv INTEGER DEFAULT 1, kerdesek TEXT, letrehozta TEXT, letrehozva INTEGER, frissitve INTEGER, sort INTEGER DEFAULT 100, torolve INTEGER DEFAULT 0)`,
+    `CREATE TABLE IF NOT EXISTS kepzes_eredmenyek (id TEXT PRIMARY KEY, kepzes_id TEXT, user_id TEXT, nev TEXT, pont INTEGER, max INTEGER, szazalek INTEGER, sikeres INTEGER, ido INTEGER, rang TEXT)`,
+    `CREATE INDEX IF NOT EXISTS idx_ke_user ON kepzes_eredmenyek(user_id, kepzes_id)`,
+    `CREATE TABLE IF NOT EXISTS szemelyzeti (id TEXT PRIMARY KEY, user_id TEXT, tipus TEXT, cim TEXT, leiras TEXT, lathato INTEGER DEFAULT 1, letrehozta TEXT, letrehozta_nev TEXT, ido INTEGER, lejar TEXT)`,
+    `CREATE TABLE IF NOT EXISTS lakossagi (id TEXT PRIMARY KEY, szam TEXT, kategoria TEXT, leiras TEXT, helyszin TEXT, x REAL, z REAL, nev TEXT, elerhetoseg TEXT, ip_hash TEXT, allapot TEXT, valasz TEXT, kezelte TEXT, munkalap_id TEXT, has_kep INTEGER DEFAULT 0, kep_ext TEXT, letrehozva INTEGER, frissitve INTEGER, discord_key TEXT, discord_message_id TEXT)`,
     `CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, number TEXT, title TEXT, data TEXT, created_by TEXT, created_by_name TEXT, created_at INTEGER, updated_at INTEGER, updated_by TEXT, deleted INTEGER DEFAULT 0, discord_message_id TEXT)`,
   ];
   await env.DB.batch(stmts.map(s => env.DB.prepare(s)));
@@ -1372,6 +1387,9 @@ const DEFAULT_SETTINGS = {
   qual_roles: '',
   roles_cache: '[]',
   bot_top: '0',
+  szolg_msg_id: '',
+  szolg_msg_key: '',
+  jarmu_seed: '',
 };
 
 async function getSettings(env) {
@@ -2180,6 +2198,7 @@ const BER_FORRASOK = {
   esemeny: { nev: 'Részvétel eseményen', egyseg: 'db' },
   ticket: { nev: 'Kezelt (lezárt) ticket', egyseg: 'db' },
   projekt: { nev: 'Projektben való részvétel', egyseg: 'projekt' },
+  munkalap: { nev: 'Elfogadott munkalap', egyseg: 'db' },
 };
 const BER_ALAP = {
   idoszak: 'het',
@@ -2309,6 +2328,10 @@ async function berSzamitas(env, cfg, from, to, onlyUser) {
     const { results } = await env.DB.prepare(`SELECT id, subject, claimed_by, closed_at FROM tickets WHERE status = 'closed' AND closed_at >= ?1 AND closed_at < ?2`).bind(t0, t1).all();
     kozos.ticket = results;
   }
+  if (rules.some(r => r.forras === 'munkalap')) {
+    const { results } = await env.DB.prepare(`SELECT id, szam, cim, felelos, dontes_at FROM munkalapok WHERE allapot = 'elfogadva' AND dontes_at >= ?1 AND dontes_at < ?2`).bind(t0, t1).all();
+    kozos.munkalap = results;
+  }
   if (rules.some(r => r.forras === 'projekt')) {
     const { results } = await env.DB.prepare(`SELECT t.user_id, p.id, p.name FROM projekt_tagok t JOIN projektek p ON p.id = t.project_id`).all();
     kozos.projekt = results;
@@ -2324,6 +2347,7 @@ async function berSzamitas(env, cfg, from, to, onlyUser) {
         .map(p => ({ id: p.id, cim: p.title || KINDS[p.kind].label, mennyiseg: 1, ido: p.created_at }));
       else if (r.forras === 'esemeny') det = (kozos.esemeny || []).filter(x => x.user_id === uid).map(x => ({ id: x.id, cim: x.title, mennyiseg: 1, ido: x.start_time }));
       else if (r.forras === 'ticket') det = (kozos.ticket || []).filter(x => x.claimed_by === uid).map(x => ({ id: x.id, cim: x.subject, mennyiseg: 1, ido: x.closed_at }));
+      else if (r.forras === 'munkalap') det = (kozos.munkalap || []).filter(x => x.felelos === uid).map(x => ({ id: x.id, cim: `${x.szam} – ${x.cim}`, mennyiseg: 1, ido: x.dontes_at }));
       else if (r.forras === 'projekt') det = (kozos.projekt || []).filter(x => x.user_id === uid).map(x => ({ id: x.id, cim: x.name, mennyiseg: 1 }));
       let menny = r.forras === 'szolgalati_ora' ? (oraUser[uid]?.ora || 0) : det.length;
       if (!menny) continue;
@@ -2659,6 +2683,993 @@ async function handleBerSajat(req, env) {
   };
 }
 
+// ======================================================================
+//  Közös segédek az új rendszerekhez
+// ======================================================================
+const bpLocal = ms => new Date(ms + bpOffset(ms)).toISOString().slice(0, 16);   // 'ÉÉÉÉ-HH-NNTÓÓ:PP' budapesti idő
+const num0 = (v, min, max, def = 0) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def; };
+const jsonOr = (s, d) => { try { return JSON.parse(s || '') ?? d; } catch { return d; } };
+
+async function szemely(env, uid) {
+  if (!uid) return null;
+  return one(env, `SELECT u.id, u.discord_username, u.avatar, u.roblox_id, u.is_worker, u.is_supervisor, u.is_admin,
+    r.rp_name, r.display_name, r.callsign, r.position, r.position_role, r.quals, r.in_guild
+    FROM users u LEFT JOIN roster r ON r.discord_id = u.id WHERE u.id = ?1`, uid);
+}
+const nevOf = p => p ? (p.rp_name || p.display_name || p.discord_username || '—') : '—';
+
+/** Sorszám: PREFIX-ÉÉÉÉ-NNN (évente újrakezdve). */
+async function kovSzam(env, table, prefix) {
+  const ev = new Date(Date.now() + bpOffset(Date.now())).getUTCFullYear();
+  const r = await one(env, `SELECT szam FROM ${table} WHERE szam LIKE ?1 ORDER BY szam DESC LIMIT 1`, `${prefix}-${ev}-%`);
+  const n = r ? parseInt(r.szam.split('-').pop(), 10) + 1 : 1;
+  return `${prefix}-${ev}-${String(n).padStart(3, '0')}`;
+}
+
+async function readKep(file) {
+  if (!file || typeof file !== 'object' || !file.size) return null;
+  if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type)) fail(400, 'Csak kép tölthető fel (jpg, png, gif, webp).');
+  if (file.size > 8 * 1024 * 1024) fail(400, 'A kép legfeljebb 8 MB lehet.');
+  const ext = file.type.split('/')[1].replace('jpeg', 'jpg');
+  return { name: `mk_${Date.now()}.${ext}`, blob: new Blob([await file.arrayBuffer()], { type: file.type }) };
+}
+
+async function readBody(req) {
+  const ct = req.headers.get('Content-Type') || '';
+  if (ct.includes('multipart/form-data')) {
+    const form = await req.formData();
+    const b = {};
+    for (const [k, v] of form.entries()) b[k] = v;
+    return b;
+  }
+  return req.json().catch(() => fail(400, 'Hibás kérés.'));
+}
+
+// Csatolt képek kiszolgálása (a Discord-üzenet mellékletéből, aláírt linkkel)
+const KEP_FORRAS = {
+  munkalap: { table: 'munkalapok', key: 'kep_key', msg: 'kep_msg_id' },
+  lakossagi: { table: 'lakossagi', key: 'discord_key', msg: 'discord_message_id' },
+  utinfo: { table: 'lezarasok', key: 'discord_key', msg: 'discord_message_id' },
+  jarmu: { table: 'jarmu_naplo', key: 'kep_key', msg: 'kep_msg_id' },
+};
+async function kepUrl(env, origin, t, id) {
+  return `${origin}/kep?t=${t}&id=${encodeURIComponent(id)}&sig=${(await hmac(env.JWT_SECRET, `kep:${t}:${id}`)).slice(0, 24)}`;
+}
+async function handleKep(req, env) {
+  const url = new URL(req.url);
+  const t = url.searchParams.get('t'), id = url.searchParams.get('id') || '';
+  const f = KEP_FORRAS[t];
+  if (!f) fail(404, 'Nincs ilyen kép.');
+  if (url.searchParams.get('sig') !== (await hmac(env.JWT_SECRET, `kep:${t}:${id}`)).slice(0, 24)) fail(403, 'Érvénytelen link');
+  const row = await one(env, `SELECT ${f.key} AS k, ${f.msg} AS m FROM ${f.table} WHERE id=?1`, id);
+  const msg = row && await whGetMessage(env, row.k, row.m);
+  const att = msg?.attachments?.[0]?.url || msg?.embeds?.[0]?.image?.url;
+  if (!att) fail(404, 'A kép nem érhető el.');
+  return new Response(null, { status: 302, headers: { Location: att, 'Cache-Control': 'private, max-age=3600' } });
+}
+
+/** Bejegyzés létrehozása a szerver oldalról (pl. a szolgálatból automatikusan). */
+async function insertPost(env, who, kind, fields) {
+  const def = KINDS[kind];
+  const data = {};
+  let title = '', body = '';
+  for (const f of def.fields) {
+    const v = fields[f.k];
+    if (v === undefined || v === null || v === '') continue;
+    if (f.k === 'title') title = clip(v, 200);
+    else if (f.k === 'body') body = clip(v, 3500);
+    else data[f.k] = clip(String(v), f.type === 'textarea' ? 1000 : 120);
+  }
+  data._uid = who.id;
+  if (who.avatar) data._av = who.avatar;
+  if (fields._auto) data._auto = fields._auto;
+  const now = Date.now();
+  const post = { id: uuid(), kind, user_id: who.id, username: who.discord_username || who.username, title: postTitle(def, data, title), body, data: JSON.stringify(data), status: def.status ? 'pending' : null, created_at: now };
+  const sent = await whSend(env, def.wh, postEmbed(env, def, post), null, postButtons(post));
+  await run(env, `INSERT INTO posts (id, kind, user_id, username, title, body, data, status, has_image, discord_key, discord_message_id, created_at, updated_at)
+     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,0,?9,?10,?11,?11)`,
+    post.id, kind, post.user_id, post.username, post.title, body, post.data, post.status, sent?.key || null, sent?.messageId || null, now);
+  return post.id;
+}
+
+// ======================================================================
+//  1) Szolgálat – szolgálatba lépés / kilépés, élő lista a Discordon
+// ======================================================================
+const SZOLG_MAX_ORA = 12;
+
+async function aktivSzolgalatok(env) {
+  return all(env, `SELECT s.*, r.callsign, r.rp_name, r.position, u.discord_username, u.avatar, j.rendszam, t.nev AS jarmu_tipus
+    FROM szolgalat s LEFT JOIN roster r ON r.discord_id = s.user_id LEFT JOIN users u ON u.id = s.user_id
+    LEFT JOIN jarmuvek j ON j.id = s.jarmu_id LEFT JOIN jarmu_tipusok t ON t.id = j.tipus_id
+    WHERE s.vege IS NULL ORDER BY s.kezdete`);
+}
+
+function szolgalatEmbed(env, list) {
+  const lines = list.map(s => `🟢 ${s.callsign ? `\`${s.callsign}\` ` : ''}**${s.rp_name || s.discord_username || s.nev}**${s.position ? ` · ${s.position}` : ''} — ${dts(s.kezdete, 'R')}${s.rendszam ? ` · 🚐 \`${s.rendszam}\`` : ''}${s.forras === 'jatek' ? ' · 🎮' : ''}`);
+  return {
+    author: { name: '🦺  Szolgálatban', icon_url: logoUrl(env), url: `${siteUrl(env)}/dolgozo.html#szolgalat` },
+    title: list.length ? `${list.length} fő van most szolgálatban` : 'Most senki sincs szolgálatban',
+    description: clip(lines.join('\n') || '*A szolgálatba lépés a weboldalon, a Dolgozói panelen történik.*', 4000),
+    color: list.length ? 0x22c55e : 0x64748b,
+    footer: brandFooter(env, 'élő lista • frissítve'), timestamp: new Date().toISOString(),
+  };
+}
+
+async function refreshSzolgalatLista(env) {
+  const wh = webhookUrl(env, 'szolgalatban');
+  if (!wh) return;
+  const s = await getSettings(env);
+  const body = JSON.stringify({ username: BRAND, avatar_url: logoUrl(env), embeds: [szolgalatEmbed(env, await aktivSzolgalatok(env))], allowed_mentions: { parse: [] } });
+  if (s.szolg_msg_id && s.szolg_msg_key === wh.key) {
+    const r = await discordFetch(`${wh.url}/messages/${s.szolg_msg_id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+    if (r.ok) return;
+  }
+  const r = await discordFetch(`${wh.url}?wait=true`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+  if (r.ok) await setSettings(env, { szolg_msg_id: (await r.json()).id, szolg_msg_key: wh.key });
+}
+
+/** Egy szolgálat lezárása: szolgálati napló bejegyzés + járműnapló. */
+async function szolgalatLezar(env, sz, { vege = Date.now(), body, megjegyzes, km_veg, utvonal, lezarta, auto } = {}) {
+  vege = Math.max(sz.kezdete, Math.min(vege, sz.kezdete + SZOLG_MAX_ORA * 3600e3));
+  let postId = null;
+  const perc = (vege - sz.kezdete) / 6e4;
+  if (perc >= 1) {
+    const who = await szemely(env, sz.user_id) || { id: sz.user_id, discord_username: sz.nev };
+    const jarmu = sz.jarmu_id ? await one(env, 'SELECT rendszam FROM jarmuvek WHERE id=?1', sz.jarmu_id) : null;
+    const megj = [megjegyzes, jarmu ? `Jármű: ${jarmu.rendszam}${utvonal ? ` – ${utvonal}` : ''}` : '', auto ? `Automatikusan lezárva: ${auto}` : '', lezarta ? `Lezárta: ${lezarta}` : ''].filter(Boolean).join('\n');
+    postId = await insertPost(env, who, 'szolgalati', {
+      kezdete: bpLocal(sz.kezdete), vege: bpLocal(vege),
+      body: body || 'Szolgálat (a weboldalon indított szolgálatból)', megjegyzes: megj, _auto: 'szolgalat',
+    });
+  }
+  await run(env, 'UPDATE szolgalat SET vege=?2, post_id=?3, megjegyzes=?4, lezarta=?5, km_veg=?6 WHERE id=?1',
+    sz.id, vege, postId, clip(body || megjegyzes || '', 1000), lezarta || null, km_veg ?? null);
+  if (sz.jarmu_id && (km_veg || utvonal)) {
+    const j = await one(env, 'SELECT * FROM jarmuvek WHERE id=?1', sz.jarmu_id);
+    if (j) {
+      const kmV = km_veg ? Number(km_veg) : null;
+      const kmK = sz.km_kezd ?? j.km;
+      await run(env, `INSERT INTO jarmu_naplo (id, jarmu_id, user_id, nev, tipus, honnan, hova, km_kezd, km_veg, km, leiras, ido, szolgalat_id) VALUES (?1,?2,?3,?4,'ut',?5,?6,?7,?8,?9,?10,?11,?12)`,
+        uuid(), j.id, sz.user_id, sz.nev, '', clip(utvonal || '', 200), kmK, kmV, kmV != null && kmK != null ? Math.max(0, kmV - kmK) : null, 'Szolgálat közbeni út', vege, sz.id);
+      if (kmV != null && kmV >= (j.km || 0)) await run(env, 'UPDATE jarmuvek SET km=?2, frissitve=?3 WHERE id=?1', j.id, kmV, Date.now());
+    }
+  }
+  return postId;
+}
+
+/** A túl régóta nyitva felejtett szolgálatok lezárása (lustán, kéréskor). */
+async function szolgalatTakaritas(env) {
+  const regi = await all(env, 'SELECT * FROM szolgalat WHERE vege IS NULL AND kezdete < ?1', Date.now() - SZOLG_MAX_ORA * 3600e3);
+  for (const sz of regi) await szolgalatLezar(env, sz, { vege: sz.kezdete + SZOLG_MAX_ORA * 3600e3, auto: `${SZOLG_MAX_ORA} óra után nem lépett ki` });
+  return regi.length;
+}
+
+async function handleSzolgalat(req, env, ctx) {
+  const user = await requireWorker(req, env);
+  if (await szolgalatTakaritas(env)) ctx.waitUntil(refreshSzolgalatLista(env));
+  const lista = await aktivSzolgalatok(env);
+  const sajat = await all(env, 'SELECT s.*, j.rendszam FROM szolgalat s LEFT JOIN jarmuvek j ON j.id=s.jarmu_id WHERE s.user_id=?1 ORDER BY s.kezdete DESC LIMIT 15', user.id);
+  const jarmuvek = await all(env, `SELECT j.id, j.rendszam, j.km, j.felelos, t.nev AS tipus FROM jarmuvek j LEFT JOIN jarmu_tipusok t ON t.id=j.tipus_id WHERE j.allapot='aktiv' ORDER BY (j.felelos=?1) DESC, j.rendszam`, user.id);
+  const het = bpDayStart(addDays(bpLocal(Date.now()).slice(0, 10), -6));
+  const heti = await one(env, 'SELECT SUM(MIN(COALESCE(vege, ?2), kezdete + ?3) - kezdete) AS ms FROM szolgalat WHERE user_id=?1 AND kezdete>=?4', user.id, Date.now(), SZOLG_MAX_ORA * 3600e3, het);
+  return {
+    aktiv: lista.find(s => s.user_id === user.id) || null,
+    lista: lista.map(s => ({ id: s.id, user_id: s.user_id, nev: s.rp_name || s.discord_username || s.nev, callsign: s.callsign, position: s.position, kezdete: s.kezdete, rendszam: s.rendszam, jarmu_tipus: s.jarmu_tipus, forras: s.forras, avatar: s.avatar })),
+    sajat, jarmuvek, heti_ora: Math.round((heti?.ms || 0) / 36e3) / 100, max_ora: SZOLG_MAX_ORA,
+  };
+}
+
+async function szolgalatBe(env, ctx, uid, { jarmu_id, megjegyzes, forras = 'web' }) {
+  const p = await szemely(env, uid);
+  if (!p) fail(404, 'Nincs ilyen dolgozó.');
+  if (await one(env, 'SELECT id FROM szolgalat WHERE user_id=?1 AND vege IS NULL', uid)) fail(409, 'Már szolgálatban vagy.');
+  let j = null;
+  if (jarmu_id) {
+    j = await one(env, 'SELECT * FROM jarmuvek WHERE id=?1', jarmu_id);
+    if (!j) fail(404, 'Nincs ilyen jármű.');
+    if (j.allapot !== 'aktiv') fail(409, `A(z) ${j.rendszam} most nem használható (${j.allapot}).`);
+    const foglalt = await one(env, `SELECT s.nev FROM szolgalat s WHERE s.jarmu_id=?1 AND s.vege IS NULL`, j.id);
+    if (foglalt) fail(409, `A(z) ${j.rendszam} jelenleg ${foglalt.nev} szolgálatában van.`);
+  }
+  const id = uuid();
+  await run(env, 'INSERT INTO szolgalat (id, user_id, nev, kezdete, jarmu_id, forras, megjegyzes, km_kezd) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)',
+    id, uid, nevOf(p), Date.now(), j?.id || null, forras, clip(megjegyzes || '', 300), j ? j.km : null);
+  ctx.waitUntil(refreshSzolgalatLista(env));
+  return id;
+}
+
+async function handleSzolgalatBe(req, env, ctx) {
+  const user = await requireWorker(req, env);
+  const b = await req.json();
+  const id = await szolgalatBe(env, ctx, user.id, { jarmu_id: b.jarmu_id, megjegyzes: b.megjegyzes });
+  return { ok: true, id };
+}
+
+async function handleSzolgalatKi(req, env, ctx) {
+  const user = await requireWorker(req, env);
+  const b = await req.json();
+  let sz;
+  if (b.id && b.id !== 'sajat') {
+    if (!user.isStaff) fail(403, 'Más szolgálatát csak a vezetőség zárhatja le.');
+    sz = await one(env, 'SELECT * FROM szolgalat WHERE id=?1 AND vege IS NULL', b.id);
+  } else sz = await one(env, 'SELECT * FROM szolgalat WHERE user_id=?1 AND vege IS NULL', user.id);
+  if (!sz) fail(404, 'Nincs nyitott szolgálat.');
+  const mas = sz.user_id !== user.id;
+  if (!mas && !String(b.body || '').trim()) fail(400, 'Írd le röviden, mit csináltál a szolgálat alatt.');
+  if (b.km_veg !== undefined && b.km_veg !== '' && !(Number(b.km_veg) >= 0)) fail(400, 'A kilométeróra állása szám legyen.');
+  const postId = await szolgalatLezar(env, sz, {
+    body: mas ? (b.body || 'A vezetőség zárta le a szolgálatot.') : b.body, megjegyzes: b.megjegyzes,
+    km_veg: b.km_veg === '' || b.km_veg === undefined ? null : Number(b.km_veg), utvonal: b.utvonal,
+    lezarta: mas ? user.username : null,
+  });
+  ctx.waitUntil(refreshSzolgalatLista(env));
+  return { ok: true, post_id: postId, rovid: !postId };
+}
+
+async function handleSzolgalatNaplo(req, env) {
+  await requireStaff(req, env);
+  const url = new URL(req.url);
+  const from = url.searchParams.get('from'), to = url.searchParams.get('to');
+  const t0 = ymdOk(from) ? bpDayStart(from) : Date.now() - 14 * 864e5;
+  const t1 = ymdOk(to) ? bpDayStart(addDays(to, 1)) : Date.now() + 864e5;
+  const rows = await all(env, `SELECT s.*, j.rendszam FROM szolgalat s LEFT JOIN jarmuvek j ON j.id=s.jarmu_id WHERE s.kezdete>=?1 AND s.kezdete<?2 ORDER BY s.kezdete DESC LIMIT 500`, t0, t1);
+  return { rows };
+}
+
+// ── Játék-integráció (Roblox HttpService → API, titkos kulccsal) ──────
+async function requireGame(req, env) {
+  const key = req.headers.get('X-Game-Key') || '';
+  if (!env.GAME_KEY || key.length < 16 || key !== env.GAME_KEY) fail(401, 'Érvénytelen játékkulcs.');
+}
+async function gameUser(env, b) {
+  const rid = b.roblox_id ? String(b.roblox_id) : '';
+  const did = b.discord_id ? String(b.discord_id) : '';
+  const u = rid ? await one(env, 'SELECT id FROM users WHERE roblox_id=?1', rid) : did ? await one(env, 'SELECT id FROM users WHERE id=?1', did) : null;
+  if (!u) fail(404, 'Ez a játékos nincs összekötve a weboldallal (Roblox ID nincs a profiljához rendelve).');
+  return u.id;
+}
+async function handleJatekSzolgalat(req, env, ctx) {
+  await requireGame(req, env);
+  const b = await req.json();
+  const uid = await gameUser(env, b);
+  if (b.action === 'be') {
+    let jarmu_id = null;
+    if (b.rendszam) jarmu_id = (await one(env, 'SELECT id FROM jarmuvek WHERE rendszam=?1', normRendszam(b.rendszam)))?.id || null;
+    const id = await szolgalatBe(env, ctx, uid, { jarmu_id, forras: 'jatek' });
+    return { ok: true, id };
+  }
+  if (b.action === 'ki') {
+    const sz = await one(env, 'SELECT * FROM szolgalat WHERE user_id=?1 AND vege IS NULL', uid);
+    if (!sz) return { ok: true, nem_volt: true };
+    await szolgalatLezar(env, sz, { body: clip(b.body || 'Szolgálat a játékban', 1000), km_veg: b.km != null ? Number(b.km) : null });
+    ctx.waitUntil(refreshSzolgalatLista(env));
+    return { ok: true };
+  }
+  if (b.action === 'allapot') return { ok: true, szolgalatban: !!(await one(env, 'SELECT id FROM szolgalat WHERE user_id=?1 AND vege IS NULL', uid)) };
+  fail(400, 'Ismeretlen művelet (be / ki / allapot).');
+}
+
+// ======================================================================
+//  2) Munkalapok
+// ======================================================================
+const ML_ALLAPOT = { nyitott: '⚪ Nyitott – bárki átveheti', kiosztva: '🔵 Kiosztva', folyamatban: '🟡 Folyamatban', kesz: '🟣 Elkészült – jóváhagyásra vár', elfogadva: '🟢 Elfogadva', torolve: '⛔ Visszavonva' };
+const ML_PRIO = { alacsony: '🟢 Alacsony', normal: '🟡 Normál', surgos: '🔴 Sürgős' };
+const ML_SZIN = { nyitott: 0x94a3b8, kiosztva: 0x3b82f6, folyamatban: 0xf59e0b, kesz: 0xa855f7, elfogadva: 0x22c55e, torolve: 0x475569 };
+
+function munkalapEmbed(env, m) {
+  const f = [
+    { name: 'Állapot', value: ML_ALLAPOT[m.allapot] || m.allapot, inline: true },
+    { name: 'Prioritás', value: ML_PRIO[m.prioritas] || m.prioritas, inline: true },
+    { name: 'Felelős', value: m.felelos ? `<@${m.felelos}>` : '—', inline: true },
+  ];
+  if (m.helyszin) f.push({ name: '📍 Helyszín', value: clip(m.helyszin, 200), inline: true });
+  if (m.hatarido) f.push({ name: '⏰ Határidő', value: m.hatarido.replace('T', ' '), inline: true });
+  if (m.jelentes) f.push({ name: 'Elvégzett munka', value: clip(m.jelentes, 1000), inline: false });
+  if (m.dontes_megj) f.push({ name: m.allapot === 'elfogadva' ? 'Jóváhagyó megjegyzése' : 'Visszaküldés oka', value: clip(m.dontes_megj, 1000), inline: false });
+  return {
+    author: { name: `🛠️  Munkalap · ${m.szam}`, icon_url: logoUrl(env), url: `${siteUrl(env)}/dolgozo.html#munkalapok/${m.id}` },
+    title: clip(m.cim, 256), url: `${siteUrl(env)}/dolgozo.html#munkalapok/${m.id}`,
+    description: clip(m.leiras || '', 3000) || undefined, color: ML_SZIN[m.allapot] || 0x94a3b8, fields: f,
+    footer: brandFooter(env, `kiadta: ${m.kiadta_nev || '—'}`), timestamp: new Date(m.letrehozva).toISOString(),
+  };
+}
+async function munkalapFrissit(env, id) {
+  const m = await one(env, 'SELECT * FROM munkalapok WHERE id=?1', id);
+  if (m?.discord_message_id) await whEdit(env, m.discord_key, m.discord_message_id, munkalapEmbed(env, m));
+  return m;
+}
+async function loadMunkalap(env, id) {
+  const m = await one(env, 'SELECT * FROM munkalapok WHERE id=?1', id || '');
+  if (!m || m.allapot === 'torolve') fail(404, 'Nincs ilyen munkalap.');
+  return m;
+}
+async function serMunkalap(env, origin, m) {
+  return { ...m, discord_key: undefined, discord_message_id: undefined, kep_key: undefined, kep_msg_id: undefined, kep_url: m.kep_msg_id ? await kepUrl(env, origin, 'munkalap', m.id) : null };
+}
+
+async function handleMunkalapok(req, env) {
+  const user = await requireWorker(req, env);
+  const url = new URL(req.url);
+  const id = url.searchParams.get('id');
+  if (id) {
+    const m = await loadMunkalap(env, id);
+    return { munkalap: await serMunkalap(env, url.origin, m) };
+  }
+  const rows = await all(env, `SELECT * FROM munkalapok WHERE allapot != 'torolve' AND (allapot != 'elfogadva' OR dontes_at > ?1) ORDER BY CASE allapot WHEN 'kesz' THEN 0 WHEN 'folyamatban' THEN 1 WHEN 'kiosztva' THEN 2 WHEN 'nyitott' THEN 3 ELSE 4 END, CASE prioritas WHEN 'surgos' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, letrehozva DESC LIMIT 300`, Date.now() - 30 * 864e5);
+  const dolgozok = user.isStaff ? (await berSzemelyek(env)).map(p => ({ id: p.id, nev: p.rp_name || p.display_name || p.discord_username, callsign: p.callsign })) : [];
+  return { rows: await Promise.all(rows.map(m => serMunkalap(env, url.origin, m))), dolgozok, en: user.id, staff: user.isStaff };
+}
+
+async function munkalapLetrehoz(env, user, b) {
+  const cim = clip(String(b.cim || '').trim(), 150);
+  if (!cim) fail(400, 'Add meg a munkalap címét.');
+  const prioritas = ML_PRIO[b.prioritas] ? b.prioritas : 'normal';
+  let felelos = null, felelos_nev = null;
+  if (b.felelos) { const p = await szemely(env, String(b.felelos)); if (!p) fail(404, 'Nincs ilyen dolgozó.'); felelos = p.id; felelos_nev = nevOf(p); }
+  if (b.hatarido && !/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(b.hatarido)) fail(400, 'Érvénytelen határidő.');
+  const m = {
+    id: uuid(), szam: await kovSzam(env, 'munkalapok', 'MK-ML'), cim, leiras: clip(b.leiras || '', 3000), helyszin: clip(b.helyszin || '', 200),
+    x: b.x != null && b.x !== '' ? num0(b.x, -1e6, 1e6) : null, z: b.z != null && b.z !== '' ? num0(b.z, -1e6, 1e6) : null,
+    prioritas, allapot: felelos ? 'kiosztva' : 'nyitott', kiadta: user.id, kiadta_nev: user.username, felelos, felelos_nev,
+    hatarido: b.hatarido || null, letrehozva: Date.now(), forras: b.forras || null,
+  };
+  const sent = await whSend(env, 'feladatok', munkalapEmbed(env, m), null, [{ label: 'Megnyitás', url: `${siteUrl(env)}/dolgozo.html#munkalapok/${m.id}` }]);
+  await run(env, `INSERT INTO munkalapok (id, szam, cim, leiras, helyszin, x, z, prioritas, allapot, kiadta, kiadta_nev, felelos, felelos_nev, hatarido, letrehozva, frissitve, forras, discord_key, discord_message_id)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16,?17,?18)`,
+    m.id, m.szam, m.cim, m.leiras, m.helyszin, m.x, m.z, m.prioritas, m.allapot, m.kiadta, m.kiadta_nev, m.felelos, m.felelos_nev, m.hatarido, m.letrehozva, m.forras, sent?.key || null, sent?.messageId || null);
+  if (felelos) await dm(env, felelos, { title: `🛠️ Új munkalap: ${m.szam}`, description: `**${m.cim}**\n${clip(m.leiras, 500)}\n\n[Megnyitás](${siteUrl(env)}/dolgozo.html#munkalapok/${m.id})`, color: 0x3b82f6, footer: brandFooter(env) });
+  return m;
+}
+
+async function dm(env, uid, embed) {
+  if (!botReady(env)) return false;
+  const ch = await botTry(env, 'POST', '/users/@me/channels', { recipient_id: uid });
+  if (!ch.ok) return false;
+  const r = await botTry(env, 'POST', `/channels/${ch.data.id}/messages`, { embeds: [embed], allowed_mentions: { parse: [] } });
+  return r.ok;
+}
+
+async function handleMunkalapUj(req, env) {
+  const user = await requireStaff(req, env);
+  const m = await munkalapLetrehoz(env, user, await req.json());
+  return { ok: true, id: m.id, szam: m.szam };
+}
+
+async function handleMunkalapMuvelet(req, env) {
+  const user = await requireWorker(req, env);
+  const b = await readBody(req);
+  const m = await loadMunkalap(env, b.id);
+  const now = Date.now();
+  const sajat = m.felelos === user.id;
+  switch (b.muvelet) {
+    case 'atvesz': {
+      if (!(m.allapot === 'nyitott' || (m.allapot === 'kiosztva' && sajat))) fail(409, m.allapot === 'kiosztva' ? 'Ezt a munkalapot másnak osztották ki.' : 'Ez a munkalap már nem vehető át.');
+      const p = await szemely(env, user.id);
+      await run(env, `UPDATE munkalapok SET allapot='folyamatban', felelos=?2, felelos_nev=?3, atvett_at=?4, frissitve=?4 WHERE id=?1`, m.id, user.id, nevOf(p), now);
+      break;
+    }
+    case 'lemond': {
+      if (!sajat && !user.isStaff) fail(403, 'Csak a felelős vagy a vezetőség adhatja vissza.');
+      if (!['kiosztva', 'folyamatban'].includes(m.allapot)) fail(409, 'Ez a munkalap most nem adható vissza.');
+      await run(env, `UPDATE munkalapok SET allapot='nyitott', felelos=NULL, felelos_nev=NULL, atvett_at=NULL, frissitve=?2 WHERE id=?1`, m.id, now);
+      break;
+    }
+    case 'kesz': {
+      if (!sajat) fail(403, 'Csak a felelős jelentheti késznek.');
+      if (m.allapot !== 'folyamatban') fail(409, 'Előbb vedd át a munkalapot.');
+      const jel = clip(String(b.jelentes || '').trim(), 2000);
+      if (!jel) fail(400, 'Írd le, mit végeztél el.');
+      const kep = await readKep(b.file);
+      let sent = null;
+      if (kep) sent = await whSend(env, 'feladatok', { author: { name: `📷  ${m.szam} · elkészült`, icon_url: logoUrl(env) }, title: clip(m.cim, 256), description: clip(jel, 1500), color: 0xa855f7, image: { url: `attachment://${kep.name}` }, footer: brandFooter(env, nevOf(await szemely(env, user.id))), timestamp: new Date().toISOString() }, kep);
+      await run(env, `UPDATE munkalapok SET allapot='kesz', jelentes=?2, kesz_at=?3, frissitve=?3, kep_key=COALESCE(?4, kep_key), kep_msg_id=COALESCE(?5, kep_msg_id), dontes_megj=NULL WHERE id=?1`, m.id, jel, now, sent?.key || null, sent?.messageId || null);
+      break;
+    }
+    case 'dontes': {
+      if (!user.isStaff) fail(403, 'Ehhez vezetői jogosultság kell.');
+      if (m.allapot !== 'kesz') fail(409, 'Csak elkészült munkalapot lehet elbírálni.');
+      const ok = b.elfogad === true || b.elfogad === 'true';
+      if (!ok && !String(b.megj || '').trim()) fail(400, 'Írd meg, miért küldöd vissza.');
+      await run(env, `UPDATE munkalapok SET allapot=?2, dontes_at=?3, dontes_by=?4, dontes_megj=?5, frissitve=?3 WHERE id=?1`, m.id, ok ? 'elfogadva' : 'folyamatban', now, user.username, clip(b.megj || '', 1000) || null);
+      if (m.felelos) await dm(env, m.felelos, { title: ok ? `✅ Elfogadva: ${m.szam}` : `↩️ Visszaküldve: ${m.szam}`, description: `**${m.cim}**${b.megj ? `\n> ${clip(b.megj, 500)}` : ''}\n\n[Megnyitás](${siteUrl(env)}/dolgozo.html#munkalapok/${m.id})`, color: ok ? 0x22c55e : 0xf59e0b, footer: brandFooter(env) });
+      if (m.forras && ok) await run(env, `UPDATE lakossagi SET allapot='megoldva', frissitve=?2 WHERE id=?1`, m.forras, now);
+      break;
+    }
+    case 'kiad': {
+      if (!user.isStaff) fail(403, 'Ehhez vezetői jogosultság kell.');
+      if (['kesz', 'elfogadva'].includes(m.allapot)) fail(409, 'Elkészült munkalapot már nem lehet újra kiosztani.');
+      if (!b.felelos) { await run(env, `UPDATE munkalapok SET allapot='nyitott', felelos=NULL, felelos_nev=NULL, frissitve=?2 WHERE id=?1`, m.id, now); break; }
+      const p = await szemely(env, String(b.felelos));
+      if (!p) fail(404, 'Nincs ilyen dolgozó.');
+      await run(env, `UPDATE munkalapok SET allapot='kiosztva', felelos=?2, felelos_nev=?3, atvett_at=NULL, frissitve=?4 WHERE id=?1`, m.id, p.id, nevOf(p), now);
+      await dm(env, p.id, { title: `🛠️ Munkalapot kaptál: ${m.szam}`, description: `**${m.cim}**\n${clip(m.leiras || '', 500)}\n\n[Megnyitás](${siteUrl(env)}/dolgozo.html#munkalapok/${m.id})`, color: 0x3b82f6, footer: brandFooter(env) });
+      break;
+    }
+    case 'szerkeszt': {
+      if (!user.isStaff) fail(403, 'Ehhez vezetői jogosultság kell.');
+      const cim = clip(String(b.cim || m.cim).trim(), 150);
+      await run(env, `UPDATE munkalapok SET cim=?2, leiras=?3, helyszin=?4, prioritas=?5, hatarido=?6, frissitve=?7 WHERE id=?1`, m.id, cim, clip(b.leiras ?? m.leiras ?? '', 3000), clip(b.helyszin ?? m.helyszin ?? '', 200), ML_PRIO[b.prioritas] ? b.prioritas : m.prioritas, b.hatarido ?? m.hatarido, now);
+      break;
+    }
+    case 'torol': {
+      if (!user.isStaff) fail(403, 'Ehhez vezetői jogosultság kell.');
+      await run(env, `UPDATE munkalapok SET allapot='torolve', frissitve=?2 WHERE id=?1`, m.id, now);
+      break;
+    }
+    default: fail(400, 'Ismeretlen művelet.');
+  }
+  await munkalapFrissit(env, m.id);
+  return { ok: true };
+}
+
+// ======================================================================
+//  3) Élő útinfó – lezárások térképen
+// ======================================================================
+const LZ_TIPUS = { teljes: '⛔ Teljes útlezárás', felszakasz: '🚧 Félpályás lezárás', sebesseg: '🐢 Sebességkorlátozás', tereles: '↪️ Terelés', munka: '🦺 Útmunka', egyeb: 'ℹ️ Egyéb' };
+
+function lezarasEmbed(env, l, feloldva) {
+  const url = `${siteUrl(env)}/utinfo.html#${l.id}`;
+  const f = [
+    { name: 'Típus', value: LZ_TIPUS[l.tipus] || l.tipus, inline: true },
+    { name: 'Kezdete', value: dts(l.kezdete, 'f'), inline: true },
+    { name: 'Vége', value: l.vege ? `${dts(l.vege, 'f')} (${dts(l.vege, 'R')})` : 'visszavonásig', inline: true },
+  ];
+  if (l.helyszin) f.unshift({ name: '📍 Helyszín', value: clip(l.helyszin, 200), inline: false });
+  if (l.tereles) f.push({ name: 'Terelőút', value: clip(l.tereles, 500) });
+  if (feloldva) f.push({ name: '✅ Feloldva', value: dts(l.feloldva_at || Date.now(), 'f'), inline: false });
+  return {
+    author: { name: feloldva ? '✅  Útinfó – feloldva' : '🚧  Útinfó – élő lezárás', icon_url: logoUrl(env), url },
+    title: clip((feloldva ? '~~' + l.cim + '~~' : l.cim), 256), url,
+    description: clip(l.leiras || '', 3000) || undefined, color: feloldva ? 0x22c55e : l.tipus === 'teljes' ? 0xdc2626 : 0xf59e0b, fields: f,
+    ...(l.has_kep && !feloldva ? { image: { url: 'attachment://terv.png' } } : {}),
+    footer: brandFooter(env, `rögzítette: ${l.letrehozta_nev || '—'}`), timestamp: new Date(l.letrehozva).toISOString(),
+  };
+}
+
+function cleanGeo(g) {
+  const pt = p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) ? [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10] : null;
+  const vonalak = (Array.isArray(g?.vonalak) ? g.vonalak : []).slice(0, 30).map(v => (Array.isArray(v?.p) ? v.p : v).slice(0, 200).map(pt).filter(Boolean)).filter(v => v.length >= 2);
+  const tipusok = (Array.isArray(g?.vonalak) ? g.vonalak : []).slice(0, 30).map(v => ['lezart', 'tereles', 'munka'].includes(v?.t) ? v.t : 'lezart');
+  const pontok = (Array.isArray(g?.pontok) ? g.pontok : []).slice(0, 200).map(p => { const q = pt(p?.p || p); return q ? { p: q, t: String(p?.t || '').slice(0, 30) } : null; }).filter(Boolean);
+  const terulet = Array.isArray(g?.terulet) ? g.terulet.slice(0, 40).map(pt).filter(Boolean) : [];
+  const all = [...vonalak.flat(), ...pontok.map(p => p.p), ...terulet];
+  if (!all.length) fail(400, 'Jelöld be a térképen a lezárást (legalább egy vonal vagy pont).');
+  const xs = all.map(p => p[0]), zs = all.map(p => p[1]);
+  return { vonalak: vonalak.map((p, i) => ({ t: tipusok[i], p })), pontok, terulet, kozep: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2] };
+}
+
+async function utinfoLejarat(env) {
+  const now = Date.now();
+  const lejart = await all(env, `SELECT * FROM lezarasok WHERE allapot='aktiv' AND vege IS NOT NULL AND vege <= ?1`, now);
+  for (const l of lejart) {
+    await run(env, `UPDATE lezarasok SET allapot='lejart', feloldva_at=?2 WHERE id=?1`, l.id, l.vege);
+    await whEdit(env, l.discord_key, l.discord_message_id, lezarasEmbed(env, { ...l, feloldva_at: l.vege }, true));
+  }
+}
+
+const serLezaras = l => ({ id: l.id, cim: l.cim, leiras: l.leiras, tipus: l.tipus, helyszin: l.helyszin, tereles: l.tereles, geo: jsonOr(l.geo, {}), kezdete: l.kezdete, vege: l.vege, allapot: l.allapot, feloldva_at: l.feloldva_at, terv_id: l.terv_id, letrehozta_nev: l.letrehozta_nev });
+
+// Nyilvános: GET /utinfo
+async function handleUtinfo(req, env, ctx) {
+  ctx.waitUntil(utinfoLejarat(env));
+  const now = Date.now();
+  const rows = await all(env, `SELECT * FROM lezarasok WHERE allapot='aktiv' AND (vege IS NULL OR vege > ?1) AND kezdete <= ?2 ORDER BY kezdete`, now, now + 14 * 864e5);
+  const friss = await all(env, `SELECT * FROM lezarasok WHERE allapot!='aktiv' AND feloldva_at > ?1 ORDER BY feloldva_at DESC LIMIT 10`, now - 2 * 864e5);
+  return { most: now, aktiv: rows.filter(l => l.kezdete <= now).map(serLezaras), kozelgo: rows.filter(l => l.kezdete > now).map(serLezaras), feloldott: friss.map(serLezaras), tipusok: LZ_TIPUS };
+}
+
+async function handleUtinfoOsszes(req, env) {
+  await requireStaff(req, env);
+  const rows = await all(env, 'SELECT * FROM lezarasok ORDER BY letrehozva DESC LIMIT 200');
+  return { rows: rows.map(serLezaras), tipusok: LZ_TIPUS };
+}
+
+async function handleUtinfoUj(req, env) {
+  const user = await requireStaff(req, env);
+  const b = await readBody(req);
+  const cim = clip(String(b.cim || '').trim(), 150);
+  if (!cim) fail(400, 'Add meg a lezárás címét (pl. „Fő utca – félpályás lezárás”).');
+  const geo = cleanGeo(typeof b.geo === 'string' ? jsonOr(b.geo, null) : b.geo);
+  const kezdete = b.kezdete ? Number(b.kezdete) : Date.now();
+  const vege = b.vege ? Number(b.vege) : null;
+  if (!Number.isFinite(kezdete) || (vege !== null && (!Number.isFinite(vege) || vege <= kezdete))) fail(400, 'A vége legyen később, mint a kezdete.');
+  if (vege && vege < Date.now()) fail(400, 'A vége már elmúlt.');
+  const kep = await readKep(b.png || b.file);
+  const l = {
+    id: uuid(), cim, leiras: clip(b.leiras || '', 2000), tipus: LZ_TIPUS[b.tipus] ? b.tipus : 'egyeb', helyszin: clip(b.helyszin || '', 200), tereles: clip(b.tereles || '', 500),
+    geo: JSON.stringify(geo), kezdete, vege, terv_id: b.terv_id || null, allapot: 'aktiv', letrehozta: user.id, letrehozta_nev: user.username, letrehozva: Date.now(), has_kep: kep ? 1 : 0,
+  };
+  if (kep) kep.name = 'terv.png';
+  const sent = await whSend(env, 'utinfo', lezarasEmbed(env, l), kep, [{ label: 'Élő térkép', url: `${siteUrl(env)}/utinfo.html#${l.id}` }]);
+  await run(env, `INSERT INTO lezarasok (id, cim, leiras, tipus, helyszin, tereles, geo, kezdete, vege, terv_id, allapot, letrehozta, letrehozta_nev, letrehozva, has_kep, discord_key, discord_message_id)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,'aktiv',?11,?12,?13,?14,?15,?16)`,
+    l.id, l.cim, l.leiras, l.tipus, l.helyszin, l.tereles, l.geo, l.kezdete, l.vege, l.terv_id, l.letrehozta, l.letrehozta_nev, l.letrehozva, l.has_kep, sent?.key || null, sent?.messageId || null);
+  return { ok: true, id: l.id, discord: !!sent };
+}
+
+async function handleUtinfoFelold(req, env) {
+  const user = await requireStaff(req, env);
+  const b = await req.json();
+  const l = await one(env, 'SELECT * FROM lezarasok WHERE id=?1', b.id || '');
+  if (!l) fail(404, 'Nincs ilyen lezárás.');
+  if (b.vege !== undefined) {           // a vége módosítása (hosszabbítás)
+    const v = b.vege ? Number(b.vege) : null;
+    if (v !== null && (!Number.isFinite(v) || v <= Date.now() || v <= l.kezdete)) fail(400, 'Az új vége a jövőben és a kezdete után legyen.');
+    await run(env, `UPDATE lezarasok SET vege=?2, allapot='aktiv', feloldva_at=NULL WHERE id=?1`, l.id, v);
+    await whEdit(env, l.discord_key, l.discord_message_id, lezarasEmbed(env, { ...l, vege: v }, false));
+    return { ok: true };
+  }
+  if (l.allapot !== 'aktiv') fail(409, 'Ez a lezárás már fel van oldva.');
+  const now = Date.now();
+  await run(env, `UPDATE lezarasok SET allapot='feloldva', feloldva_at=?2, feloldva_by=?3 WHERE id=?1`, l.id, now, user.username);
+  await whEdit(env, l.discord_key, l.discord_message_id, lezarasEmbed(env, { ...l, feloldva_at: now }, true), { buttons: [{ label: 'Élő térkép', url: `${siteUrl(env)}/utinfo.html` }] });
+  return { ok: true };
+}
+
+// ======================================================================
+//  4) Járműpark
+// ======================================================================
+const normRendszam = r => {
+  const t = String(r || '').toUpperCase().replace(/[^A-Z0-9ÁÉÍÓÖŐÚÜŰ]/g, '').slice(0, 10);
+  const m = t.match(/^([A-Z]{2,4})(\d{2,4})$/);
+  return m ? `${m[1]}-${m[2]}` : t;
+};
+const JARMU_ALLAPOT = { aktiv: '🟢 Használható', szerviz: '🛠️ Szervizben', serult: '🟠 Sérült', selejt: '⛔ Kivonva' };
+const JARMU_KAT = ['Kisbusz / furgon', 'Platós', 'Pickup', 'Tehergépjármű', 'Személyautó', 'Munkagép', 'Pótkocsi', 'Egyéb'];
+
+async function handleJarmuvek(req, env) {
+  const user = await requireWorker(req, env);
+  await jarmuSeed(env);
+  const tipusok = (await all(env, 'SELECT * FROM jarmu_tipusok ORDER BY sort, nev COLLATE NOCASE')).map(t => ({ ...t, adatok: jsonOr(t.adatok, {}) }));
+  const jarmuvek = await all(env, `SELECT j.*, t.nev AS tipus_nev, t.evjarat, t.kategoria, s.nev AS vezeti, s.user_id AS vezeti_id, s.kezdete AS vezeti_ota,
+      (SELECT MAX(ido) FROM jarmu_naplo n WHERE n.jarmu_id=j.id) AS utolso
+    FROM jarmuvek j LEFT JOIN jarmu_tipusok t ON t.id=j.tipus_id LEFT JOIN szolgalat s ON s.jarmu_id=j.id AND s.vege IS NULL
+    WHERE j.allapot != 'torolve' ORDER BY j.rendszam`);
+  const dolgozok = user.isStaff ? (await berSzemelyek(env)).map(p => ({ id: p.id, nev: p.rp_name || p.display_name || p.discord_username, callsign: p.callsign })) : [];
+  return { tipusok, jarmuvek, allapotok: JARMU_ALLAPOT, kategoriak: JARMU_KAT, dolgozok, en: user.id, staff: user.isStaff, admin: user.isAdmin };
+}
+
+async function handleJarmuTipus(req, env) {
+  await requireStaff(req, env);
+  const b = await req.json();
+  if (b.torol) {
+    if (await one(env, `SELECT id FROM jarmuvek WHERE tipus_id=?1 AND allapot!='torolve'`, b.id)) fail(409, 'Ehhez a típushoz még tartozik jármű.');
+    await run(env, 'DELETE FROM jarmu_tipusok WHERE id=?1', b.id);
+    return { ok: true };
+  }
+  const nev = clip(String(b.nev || '').trim(), 80);
+  if (!nev) fail(400, 'Add meg a típus nevét.');
+  const ev = b.evjarat ? Math.round(num0(b.evjarat, 1950, 2100, 0)) || null : null;
+  const kat = JARMU_KAT.includes(b.kategoria) ? b.kategoria : 'Egyéb';
+  if (b.id) await run(env, 'UPDATE jarmu_tipusok SET nev=?2, gyarto=?3, evjarat=?4, kategoria=?5, megjegyzes=?6, modell_nev=?7 WHERE id=?1', b.id, nev, clip(b.gyarto || '', 40), ev, kat, clip(b.megjegyzes || '', 300), clip(b.modell_nev || '', 120));
+  else await run(env, 'INSERT INTO jarmu_tipusok (id, nev, gyarto, evjarat, kategoria, megjegyzes, modell_nev, sort) VALUES (?1,?2,?3,?4,?5,?6,?7,100)', uuid(), nev, clip(b.gyarto || '', 40), ev, kat, clip(b.megjegyzes || '', 300), clip(b.modell_nev || '', 120));
+  return { ok: true };
+}
+
+function jarmuEmbed(env, cim, j, sorok, szin = 0x0ea5e9) {
+  return { author: { name: '🚐  Járműpark', icon_url: logoUrl(env), url: `${siteUrl(env)}/dolgozo.html#jarmuvek/${j.id}` }, title: clip(cim, 256), description: clip(sorok.filter(Boolean).join('\n'), 3000), color: szin, footer: brandFooter(env), timestamp: new Date().toISOString() };
+}
+
+async function jarmuMentes(env, by, b, forras = 'web') {
+  const rendszam = normRendszam(b.rendszam);
+  if (!/^[A-Z0-9ÁÉÍÓÖŐÚÜŰ-]{3,11}$/.test(rendszam)) fail(400, 'Érvénytelen rendszám.');
+  let tipus = b.tipus_id ? await one(env, 'SELECT * FROM jarmu_tipusok WHERE id=?1', b.tipus_id) : null;
+  if (!tipus && b.tipus_nev) tipus = await one(env, 'SELECT * FROM jarmu_tipusok WHERE lower(nev)=lower(?1) OR lower(modell_nev)=lower(?1)', String(b.tipus_nev));
+  if (!tipus && b.tipus_nev && forras === 'jatek') {
+    const id = uuid();
+    await run(env, 'INSERT INTO jarmu_tipusok (id, nev, kategoria, modell_nev, sort) VALUES (?1,?2,?3,?4,200)', id, clip(b.tipus_nev, 80), 'Egyéb', clip(b.tipus_nev, 120));
+    tipus = { id, nev: b.tipus_nev };
+  }
+  if (!tipus) fail(400, 'Válaszd ki a jármű típusát.');
+  let felelos = null, felelos_nev = null;
+  if (b.felelos) { const p = await szemely(env, String(b.felelos)); if (!p) fail(404, 'Nincs ilyen dolgozó.'); felelos = p.id; felelos_nev = nevOf(p); }
+  const allapot = JARMU_ALLAPOT[b.allapot] ? b.allapot : 'aktiv';
+  const km = b.km !== undefined && b.km !== '' ? num0(b.km, 0, 10000000) : null;
+  const now = Date.now();
+  const cur = b.id ? await one(env, 'SELECT * FROM jarmuvek WHERE id=?1', b.id) : await one(env, 'SELECT * FROM jarmuvek WHERE rendszam=?1', rendszam);
+  const dup = await one(env, `SELECT id FROM jarmuvek WHERE rendszam=?1 AND id!=?2 AND allapot!='torolve'`, rendszam, cur?.id || '');
+  if (dup) fail(409, `A(z) ${rendszam} rendszám már szerepel a járműparkban.`);
+  const id = cur?.id || uuid();
+  if (cur) {
+    await run(env, 'UPDATE jarmuvek SET tipus_id=?2, rendszam=?3, felelos=?4, felelos_nev=?5, allapot=?6, km=COALESCE(?7, km), megjegyzes=?8, frissitve=?9 WHERE id=?1',
+      id, tipus.id, rendszam, felelos, felelos_nev, allapot, km, clip(b.megjegyzes ?? cur.megjegyzes ?? '', 500), now);
+  } else {
+    await run(env, 'INSERT INTO jarmuvek (id, tipus_id, rendszam, felelos, felelos_nev, allapot, km, megjegyzes, letrehozva, frissitve, forras) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10)',
+      id, tipus.id, rendszam, felelos, felelos_nev, allapot, km ?? 0, clip(b.megjegyzes || '', 500), now, forras);
+  }
+  const valtozas = [];
+  if (!cur) valtozas.push(`Új jármű: **${tipus.nev}** \`${rendszam}\``);
+  if ((cur?.felelos || null) !== felelos) valtozas.push(felelos ? `Kiadva: <@${felelos}> (${felelos_nev})` : 'Visszavéve, nincs felelőse');
+  if (cur && cur.allapot !== allapot) valtozas.push(`Állapot: ${JARMU_ALLAPOT[allapot]}`);
+  if (valtozas.length) {
+    await run(env, `INSERT INTO jarmu_naplo (id, jarmu_id, user_id, nev, tipus, leiras, ido) VALUES (?1,?2,?3,?4,'kiadas',?5,?6)`, uuid(), id, by.id, by.nev, clip(valtozas.join(' · ').replace(/<@\d+> /g, '').replace(/[*`]/g, ''), 500), now);
+    await whSend(env, 'jarmuvek', jarmuEmbed(env, `${tipus.nev} · ${rendszam}`, { id }, [...valtozas, forras === 'jatek' ? '🎮 a játékból' : `Rögzítette: ${by.nev}`]));
+    if (felelos && (cur?.felelos || null) !== felelos) await dm(env, felelos, { title: `🚐 Járművet kaptál: ${rendszam}`, description: `**${tipus.nev}**\nMostantól te vagy a felelőse. Az útjaidat a Dolgozói panel → Járművek oldalon naplózd.\n[Megnyitás](${siteUrl(env)}/dolgozo.html#jarmuvek/${id})`, color: 0x0ea5e9, footer: brandFooter(env) });
+  }
+  return { id, rendszam };
+}
+
+async function handleJarmuMentes(req, env) {
+  const user = await requireStaff(req, env);
+  const b = await req.json();
+  if (!b.id && await one(env, `SELECT id FROM jarmuvek WHERE rendszam=?1 AND allapot!='torolve'`, normRendszam(b.rendszam))) fail(409, `A(z) ${normRendszam(b.rendszam)} rendszám már szerepel a járműparkban.`);
+  const r = await jarmuMentes(env, { id: user.id, nev: user.username }, b);
+  return { ok: true, ...r };
+}
+
+async function handleJarmuTorles(req, env) {
+  await requireStaff(req, env);
+  const b = await req.json();
+  if (await one(env, 'SELECT id FROM szolgalat WHERE jarmu_id=?1 AND vege IS NULL', b.id || '')) fail(409, 'Ezt a járművet most valaki használja.');
+  await run(env, `UPDATE jarmuvek SET allapot='torolve', rendszam=rendszam || '#' || ?2, frissitve=?2 WHERE id=?1`, b.id || '', Date.now());
+  return { ok: true };
+}
+
+async function handleJarmu(req, env) {
+  const user = await requireWorker(req, env);
+  const url = new URL(req.url);
+  const j = await one(env, `SELECT j.*, t.nev AS tipus_nev, t.evjarat, t.kategoria, t.gyarto FROM jarmuvek j LEFT JOIN jarmu_tipusok t ON t.id=j.tipus_id WHERE j.id=?1`, url.searchParams.get('id') || '');
+  if (!j) fail(404, 'Nincs ilyen jármű.');
+  const naplo = await all(env, 'SELECT * FROM jarmu_naplo WHERE jarmu_id=?1 ORDER BY ido DESC LIMIT 200', j.id);
+  for (const n of naplo) if (n.kep_msg_id) n.kep_url = await kepUrl(env, url.origin, 'jarmu', n.id);
+  const tank = (await all(env, `SELECT id, user_id, username, data, created_at FROM posts WHERE kind='tankolas' ORDER BY created_at DESC LIMIT 2000`))
+    .map(p => ({ ...p, d: jsonOr(p.data, {}) })).filter(p => normRendszam(p.d.rendszam) === j.rendszam)
+    .map(p => ({ id: p.id, nev: p.username, datum: p.d.datum, liter: Number(p.d.liter) || 0, osszeg: Number(p.d.osszeg) || 0, allomas: p.d.allomas, ido: p.created_at }));
+  const utKm = naplo.filter(n => n.tipus === 'ut').reduce((s, n) => s + (n.km || 0), 0);
+  const liter = tank.reduce((s, t) => s + t.liter, 0), ktg = tank.reduce((s, t) => s + t.osszeg, 0);
+  const szerviz = naplo.filter(n => n.tipus === 'szerviz').reduce((s, n) => s + (n.osszeg || 0), 0);
+  return {
+    jarmu: j, naplo, tankolasok: tank.slice(0, 100),
+    stat: { ut_km: Math.round(utKm), utak: naplo.filter(n => n.tipus === 'ut').length, liter: Math.round(liter * 10) / 10, uzemanyag_ft: ktg, szerviz_ft: szerviz, fogyasztas: utKm > 50 && liter ? Math.round(liter / utKm * 1000) / 10 : null },
+    sajat: j.felelos === user.id, staff: user.isStaff,
+  };
+}
+
+async function handleJarmuNaplo(req, env) {
+  const user = await requireWorker(req, env);
+  const b = await readBody(req);
+  const j = await one(env, 'SELECT * FROM jarmuvek WHERE id=?1', b.jarmu_id || '');
+  if (!j || j.allapot === 'torolve') fail(404, 'Nincs ilyen jármű.');
+  const tipus = ['ut', 'serules', 'szerviz', 'megjegyzes'].includes(b.tipus) ? b.tipus : 'ut';
+  if (tipus === 'szerviz' && !user.isStaff) fail(403, 'Szervizbejegyzést a vezetőség rögzít.');
+  const p = await szemely(env, user.id);
+  const now = Date.now();
+  let km_kezd = null, km_veg = null, km = null;
+  if (tipus === 'ut') {
+    km_kezd = b.km_kezd !== undefined && b.km_kezd !== '' ? num0(b.km_kezd, 0, 1e7) : j.km;
+    km_veg = b.km_veg !== undefined && b.km_veg !== '' ? num0(b.km_veg, 0, 1e7) : null;
+    if (km_veg !== null && km_kezd !== null && km_veg < km_kezd) fail(400, 'A záró km nem lehet kisebb, mint a kezdő.');
+    km = km_veg !== null && km_kezd !== null ? km_veg - km_kezd : (b.km !== undefined && b.km !== '' ? num0(b.km, 0, 5000) : null);
+    if (!String(b.hova || '').trim()) fail(400, 'Add meg, hová mentél.');
+  } else if (!String(b.leiras || '').trim()) fail(400, 'Írd le röviden, mi történt.');
+  const kep = await readKep(b.file);
+  const id = uuid();
+  let sent = null;
+  if (tipus !== 'ut' || kep) {
+    const cim = { ut: 'Út', serules: '⚠️ Sérülés / hiba', szerviz: '🛠️ Szerviz', megjegyzes: 'Megjegyzés' }[tipus];
+    sent = await whSend(env, 'jarmuvek', { ...jarmuEmbed(env, `${cim} · ${j.rendszam}`, j, [b.leiras && clip(b.leiras, 1500), b.osszeg ? `Költség: ${Number(b.osszeg).toLocaleString('hu-HU')} Ft` : '', `Rögzítette: ${nevOf(p)}`], tipus === 'serules' ? 0xf97316 : 0x0ea5e9), ...(kep ? { image: { url: `attachment://${kep.name}` } } : {}) }, kep);
+  }
+  await run(env, `INSERT INTO jarmu_naplo (id, jarmu_id, user_id, nev, tipus, honnan, hova, km_kezd, km_veg, km, leiras, osszeg, ido, kep_key, kep_msg_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)`,
+    id, j.id, user.id, nevOf(p), tipus, clip(b.honnan || '', 120), clip(b.hova || '', 200), km_kezd, km_veg, km, clip(b.leiras || '', 1500), b.osszeg ? Math.round(num0(b.osszeg, 0, 1e9)) : null, now, kep && sent ? sent.key : null, kep && sent ? sent.messageId : null);
+  const upd = [];
+  if (km_veg !== null && km_veg > (j.km || 0)) upd.push(run(env, 'UPDATE jarmuvek SET km=?2, frissitve=?3 WHERE id=?1', j.id, km_veg, now));
+  else if (tipus === 'ut' && km && km_veg === null) upd.push(run(env, 'UPDATE jarmuvek SET km=km+?2, frissitve=?3 WHERE id=?1', j.id, km, now));
+  if (tipus === 'serules' && b.hasznalhatatlan) upd.push(run(env, `UPDATE jarmuvek SET allapot='serult', frissitve=?2 WHERE id=?1`, j.id, now));
+  if (tipus === 'szerviz' && b.kesz) upd.push(run(env, `UPDATE jarmuvek SET allapot='aktiv', frissitve=?2 WHERE id=?1`, j.id, now));
+  await Promise.all(upd);
+  return { ok: true, id };
+}
+
+async function handleJarmuNaploTorles(req, env) {
+  const user = await requireWorker(req, env);
+  const b = await req.json();
+  const n = await one(env, 'SELECT * FROM jarmu_naplo WHERE id=?1', b.id || '');
+  if (!n) fail(404, 'Nincs ilyen bejegyzés.');
+  if (!user.isStaff && !(n.user_id === user.id && Date.now() - n.ido < 864e5)) fail(403, 'A saját bejegyzésedet 24 órán belül törölheted, utána csak a vezetőség.');
+  await run(env, 'DELETE FROM jarmu_naplo WHERE id=?1', n.id);
+  return { ok: true };
+}
+
+// A játék szerverről: jármű hozzáadása / kiosztása / km frissítése
+async function handleJatekJarmu(req, env) {
+  await requireGame(req, env);
+  await jarmuSeed(env);
+  const b = await req.json();
+  if (b.action === 'lista') {
+    const rows = await all(env, `SELECT j.rendszam, j.allapot, j.km, j.felelos, u.roblox_id AS felelos_roblox, t.nev AS tipus FROM jarmuvek j LEFT JOIN jarmu_tipusok t ON t.id=j.tipus_id LEFT JOIN users u ON u.id=j.felelos WHERE j.allapot!='torolve'`);
+    return { ok: true, jarmuvek: rows };
+  }
+  let felelos = b.felelos_discord_id || null;
+  if (!felelos && b.felelos_roblox_id) felelos = (await one(env, 'SELECT id FROM users WHERE roblox_id=?1', String(b.felelos_roblox_id)))?.id || null;
+  const cur = await one(env, 'SELECT * FROM jarmuvek WHERE rendszam=?1', normRendszam(b.rendszam));
+  const r = await jarmuMentes(env, { id: 'jatek', nev: 'Játék' }, {
+    id: cur?.id, rendszam: b.rendszam, tipus_nev: b.tipus || b.modell, tipus_id: cur && !b.tipus && !b.modell ? cur.tipus_id : undefined,
+    felelos: 'felelos_roblox_id' in b || 'felelos_discord_id' in b ? felelos : cur?.felelos, allapot: b.allapot || cur?.allapot, km: b.km, megjegyzes: cur?.megjegyzes,
+  }, 'jatek');
+  return { ok: true, ...r };
+}
+
+// ======================================================================
+//  5) Képzések és vizsgák (sikeres vizsga → képesítés-rang)
+// ======================================================================
+function cleanKerdesek(list) {
+  if (!Array.isArray(list) || !list.length) fail(400, 'Adj meg legalább egy kérdést.');
+  if (list.length > 60) fail(400, 'Legfeljebb 60 kérdés lehet.');
+  return list.map((q, i) => {
+    const k = clip(String(q.k || '').trim(), 400);
+    const v = (Array.isArray(q.v) ? q.v : []).map(x => clip(String(x || '').trim(), 200)).filter(Boolean).slice(0, 6);
+    const h = Number(q.h);
+    if (!k || v.length < 2) fail(400, `A(z) ${i + 1}. kérdéshez kérdés és legalább 2 válasz kell.`);
+    if (!(h >= 0 && h < v.length)) fail(400, `A(z) ${i + 1}. kérdésnél jelöld meg a helyes választ.`);
+    return { k, v, h, m: clip(String(q.m || ''), 300) };
+  });
+}
+
+async function handleKepzesek(req, env) {
+  const user = await requireWorker(req, env);
+  const s = await getSettings(env);
+  if (botReady(env) && s.roles_cache === '[]') await refreshRoles(env, s);
+  const g = roleGroups(s);
+  const rows = await all(env, `SELECT * FROM kepzesek WHERE torolve=0 ${user.isStaff ? '' : 'AND aktiv=1'} ORDER BY sort, cim COLLATE NOCASE`);
+  const sajat = await all(env, 'SELECT kepzes_id, MAX(sikeres) AS sikeres, MAX(ido) AS utolso, MAX(szazalek) AS legjobb, COUNT(*) AS probak FROM kepzes_eredmenyek WHERE user_id=?1 GROUP BY kepzes_id', user.id);
+  const me = await one(env, 'SELECT quals FROM roster WHERE discord_id=?1', user.id);
+  const quals = jsonOr(me?.quals, []);
+  const ss = Object.fromEntries(sajat.map(x => [x.kepzes_id, x]));
+  return {
+    rows: rows.map(k => {
+      const q = jsonOr(k.kerdesek, []);
+      const e = ss[k.id];
+      const varj = e && !e.sikeres ? e.utolso + k.varakozas_ora * 3600e3 : 0;
+      return {
+        id: k.id, cim: k.cim, leiras: k.leiras, anyag: k.anyag, role_id: k.role_id, role_nev: g.qualRoles.find(r => r.id === k.role_id)?.name || null,
+        kuszob: k.kuszob, varakozas_ora: k.varakozas_ora, aktiv: !!k.aktiv, kerdes_db: q.length,
+        sajat: e ? { sikeres: !!e.sikeres, legjobb: e.legjobb, probak: e.probak, utolso: e.utolso } : null,
+        van_rangja: !!(k.role_id && quals.includes(k.role_id)), ujra: varj > Date.now() ? varj : null,
+        ...(user.isStaff ? { kerdesek: q } : {}),
+      };
+    }),
+    qualRoles: g.qualRoles, staff: user.isStaff,
+  };
+}
+
+async function handleKepzesMentes(req, env) {
+  const user = await requireStaff(req, env);
+  const b = await req.json();
+  if (b.torol) { await run(env, 'UPDATE kepzesek SET torolve=1 WHERE id=?1', b.id); return { ok: true }; }
+  const cim = clip(String(b.cim || '').trim(), 120);
+  if (!cim) fail(400, 'Add meg a képzés címét.');
+  const kerdesek = cleanKerdesek(b.kerdesek);
+  const s = await getSettings(env);
+  const role_id = b.role_id ? String(b.role_id) : null;
+  if (role_id && !roleGroups(s).qualRoles.some(r => r.id === role_id)) fail(400, 'Csak képesítés-rangot lehet egy képzéshez kötni.');
+  const vals = [cim, clip(b.leiras || '', 1000), clip(b.anyag || '', 8000), role_id, Math.round(num0(b.kuszob, 1, 100, 80)), Math.round(num0(b.varakozas_ora, 0, 720, 24)), b.aktiv === false ? 0 : 1, JSON.stringify(kerdesek), Date.now()];
+  if (b.id) await run(env, 'UPDATE kepzesek SET cim=?2, leiras=?3, anyag=?4, role_id=?5, kuszob=?6, varakozas_ora=?7, aktiv=?8, kerdesek=?9, frissitve=?10 WHERE id=?1', b.id, ...vals);
+  else await run(env, 'INSERT INTO kepzesek (id, cim, leiras, anyag, role_id, kuszob, varakozas_ora, aktiv, kerdesek, frissitve, letrehozta, letrehozva, sort, torolve) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?10,100,0)', uuid(), ...vals, user.username);
+  return { ok: true };
+}
+
+async function loadKepzes(env, id, user) {
+  const k = await one(env, 'SELECT * FROM kepzesek WHERE id=?1 AND torolve=0', id || '');
+  if (!k || (!k.aktiv && !user.isStaff)) fail(404, 'Nincs ilyen képzés.');
+  return k;
+}
+
+async function handleKepzes(req, env) {
+  const user = await requireWorker(req, env);
+  const k = await loadKepzes(env, new URL(req.url).searchParams.get('id'), user);
+  const q = jsonOr(k.kerdesek, []);
+  return { id: k.id, cim: k.cim, leiras: k.leiras, anyag: k.anyag, kuszob: k.kuszob, kerdesek: q.map(x => ({ k: x.k, v: x.v })) };
+}
+
+async function handleKepzesKitolt(req, env, ctx) {
+  const user = await requireWorker(req, env);
+  const b = await req.json();
+  const k = await loadKepzes(env, b.id, user);
+  const q = jsonOr(k.kerdesek, []);
+  const utolso = await one(env, 'SELECT ido, sikeres FROM kepzes_eredmenyek WHERE kepzes_id=?1 AND user_id=?2 ORDER BY ido DESC LIMIT 1', k.id, user.id);
+  if (utolso && !utolso.sikeres && Date.now() - utolso.ido < k.varakozas_ora * 3600e3) fail(429, `Újra ${fmtTime(utolso.ido + k.varakozas_ora * 3600e3)} után próbálkozhatsz.`);
+  const val = Array.isArray(b.valaszok) ? b.valaszok : [];
+  if (val.length !== q.length || val.some(v => v === null || v === undefined || v === '')) fail(400, 'Minden kérdésre válaszolj.');
+  const jo = q.map((x, i) => Number(val[i]) === x.h);
+  const pont = jo.filter(Boolean).length;
+  const szazalek = Math.round(pont / q.length * 100);
+  const sikeres = szazalek >= k.kuszob;
+  const p = await szemely(env, user.id);
+  let rang = null;
+  if (sikeres && k.role_id) {
+    const s = await getSettings(env);
+    const r = botReady(env) && s.guild_id && p?.in_guild ? await botTry(env, 'PUT', `/guilds/${s.guild_id}/members/${user.id}/roles/${k.role_id}`, undefined, `Sikeres vizsga: ${k.cim}`) : { ok: false, error: 'A bot nincs beállítva, vagy nem vagy fent a szerveren.' };
+    const quals = new Set(jsonOr(p?.quals, []));
+    quals.add(k.role_id);
+    if (await one(env, 'SELECT discord_id FROM roster WHERE discord_id=?1', user.id)) await run(env, 'UPDATE roster SET quals=?2, updated_at=?3 WHERE discord_id=?1', user.id, JSON.stringify([...quals]), Date.now());
+    else await upsertRoster(env, user.id, { quals: JSON.stringify([...quals]) }, 'vizsga');
+    rang = r.ok ? 'kiosztva' : r.error;
+  }
+  await run(env, 'INSERT INTO kepzes_eredmenyek (id, kepzes_id, user_id, nev, pont, max, szazalek, sikeres, ido, rang) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)',
+    uuid(), k.id, user.id, nevOf(p), pont, q.length, szazalek, sikeres ? 1 : 0, Date.now(), rang);
+  ctx.waitUntil(whSend(env, 'oktatas', {
+    author: { name: '🎓  Vizsgaeredmény', icon_url: logoUrl(env) }, title: clip(k.cim, 256),
+    description: `${sikeres ? '✅' : '❌'} **${nevOf(p)}** — ${pont}/${q.length} (${szazalek}%)${sikeres && k.role_id ? `\nKépesítés: <@&${k.role_id}>` : ''}`,
+    color: sikeres ? 0x22c55e : 0xdc2626, footer: brandFooter(env), timestamp: new Date().toISOString(),
+  }));
+  return { ok: true, pont, max: q.length, szazalek, sikeres, kuszob: k.kuszob, rang, hibas: jo.map((x, i) => x ? null : i + 1).filter(Boolean), ujra: sikeres ? null : Date.now() + k.varakozas_ora * 3600e3 };
+}
+
+async function handleKepzesEredmenyek(req, env) {
+  await requireStaff(req, env);
+  const id = new URL(req.url).searchParams.get('id');
+  const rows = id ? await all(env, 'SELECT * FROM kepzes_eredmenyek WHERE kepzes_id=?1 ORDER BY ido DESC LIMIT 300', id)
+    : await all(env, 'SELECT e.*, k.cim FROM kepzes_eredmenyek e LEFT JOIN kepzesek k ON k.id=e.kepzes_id ORDER BY e.ido DESC LIMIT 300');
+  return { rows };
+}
+
+// ======================================================================
+//  6) Személyzeti ügyek és dolgozói adatlap
+// ======================================================================
+const SZ_TIPUS = { dicseret: { nev: 'Dicséret', ikon: '🏅', szin: 0x22c55e }, figyelmeztetes: { nev: 'Figyelmeztetés', ikon: '⚠️', szin: 0xf59e0b }, fegyelmi: { nev: 'Fegyelmi', ikon: '⛔', szin: 0xdc2626 }, eloleptetes: { nev: 'Előléptetés', ikon: '⬆️', szin: 0x3b82f6 }, megjegyzes: { nev: 'Belső megjegyzés', ikon: '📝', szin: 0x64748b } };
+
+async function handleSzemelyzetiUj(req, env) {
+  const user = await requireStaff(req, env);
+  const b = await req.json();
+  if (b.torol) { await run(env, 'DELETE FROM szemelyzeti WHERE id=?1', b.id || ''); return { ok: true }; }
+  const t = SZ_TIPUS[b.tipus];
+  if (!t) fail(400, 'Ismeretlen típus.');
+  const p = await szemely(env, String(b.user_id || ''));
+  if (!p) fail(404, 'Nincs ilyen dolgozó.');
+  const cim = clip(String(b.cim || '').trim(), 150);
+  if (!cim) fail(400, 'Add meg a bejegyzés tárgyát.');
+  const lathato = b.tipus === 'megjegyzes' ? 0 : b.lathato === false ? 0 : 1;
+  const id = uuid();
+  await run(env, 'INSERT INTO szemelyzeti (id, user_id, tipus, cim, leiras, lathato, letrehozta, letrehozta_nev, ido, lejar) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)',
+    id, p.id, b.tipus, cim, clip(b.leiras || '', 2000), lathato, user.id, user.username, Date.now(), ymdOk(b.lejar) ? b.lejar : null);
+  let ertesitve = false;
+  if (lathato && b.dm) ertesitve = await dm(env, p.id, { title: `${t.ikon} ${t.nev}: ${cim}`, description: clip(b.leiras || '', 1500) + `\n\n[Adatlapod](${siteUrl(env)}/dolgozo.html#adatlap)`, color: t.szin, footer: brandFooter(env, `rögzítette: ${user.username}`) });
+  return { ok: true, id, ertesitve };
+}
+
+async function handleAdatlap(req, env) {
+  const user = await requireWorker(req, env);
+  const id = new URL(req.url).searchParams.get('id') || user.id;
+  if (id !== user.id && !user.isStaff) fail(403, 'Csak a saját adatlapodat láthatod.');
+  const p = await szemely(env, id);
+  if (!p) fail(404, 'Nincs ilyen dolgozó.');
+  const s = await getSettings(env);
+  const g = roleGroups(s);
+  const r = await one(env, 'SELECT * FROM roster WHERE discord_id=?1', id);
+  const now = Date.now();
+  const szolg = await all(env, `SELECT data, created_at FROM posts WHERE kind='szolgalati' AND user_id=?1`, id);
+  const ora = since => szolg.reduce((sum, x) => { const d = jsonOr(x.data, {}); const a = Date.parse(d.kezdete + ':00Z'), b = Date.parse(d.vege + ':00Z'); return a && b && b > a && a >= since + bpOffset(since) ? sum + Math.min(b - a, 12 * 3600e3) : sum; }, 0) / 3600e3;
+  const postok = await all(env, `SELECT kind, COUNT(*) AS db, SUM(CASE WHEN status='approved' THEN 1 ELSE 0 END) AS elfogadva FROM posts WHERE user_id=?1 GROUP BY kind`, id);
+  const [munkalapok, jarmuvek, kepzes, szemelyzeti, berek, aktiv, utolso] = await Promise.all([
+    all(env, `SELECT id, szam, cim, allapot, prioritas, kesz_at, dontes_at FROM munkalapok WHERE felelos=?1 AND allapot!='torolve' ORDER BY letrehozva DESC LIMIT 30`, id),
+    all(env, `SELECT j.id, j.rendszam, j.allapot, j.km, t.nev AS tipus FROM jarmuvek j LEFT JOIN jarmu_tipusok t ON t.id=j.tipus_id WHERE j.felelos=?1 AND j.allapot!='torolve'`, id),
+    all(env, `SELECT e.kepzes_id, k.cim, MAX(e.sikeres) AS sikeres, MAX(e.szazalek) AS legjobb, MAX(e.ido) AS ido FROM kepzes_eredmenyek e LEFT JOIN kepzesek k ON k.id=e.kepzes_id WHERE e.user_id=?1 GROUP BY e.kepzes_id`, id),
+    all(env, `SELECT * FROM szemelyzeti WHERE user_id=?1 ${user.isStaff ? '' : 'AND lathato=1'} ORDER BY ido DESC LIMIT 100`, id),
+    all(env, `SELECT t.osszeg, t.netto, t.kifizetve, t.kifizetve_at, f.szam, f.datum_tol, f.datum_ig FROM ber_tetelek t JOIN ber_futasok f ON f.id=t.futas_id WHERE t.discord_id=?1 ORDER BY f.datum_ig DESC LIMIT 12`, id),
+    one(env, 'SELECT kezdete FROM szolgalat WHERE user_id=?1 AND vege IS NULL', id),
+    one(env, 'SELECT MAX(kezdete) AS t FROM szolgalat WHERE user_id=?1', id),
+  ]);
+  const ml = st => munkalapok.filter(m => m.allapot === st).length;
+  return {
+    szemely: {
+      id, discord_username: p.discord_username, avatar: p.avatar, roblox_id: p.roblox_id, rp_name: r?.rp_name, callsign: r?.callsign, position: r?.position,
+      szerep: p.is_admin ? 'Admin' : p.is_supervisor ? 'Supervisor' : p.is_worker ? 'Dolgozó' : '—',
+      kepesitesek: jsonOr(r?.quals, []).map(q => g.qualRoles.find(x => x.id === q)?.name).filter(Boolean),
+      extra: jsonOr(r?.extra, {}), note: user.isStaff ? r?.note : undefined, belepett: (await one(env, 'SELECT created_at FROM users WHERE id=?1', id))?.created_at,
+    },
+    oszlopok: rosterColumns(s),
+    stat: {
+      ora_7: Math.round(ora(now - 7 * 864e5) * 10) / 10, ora_30: Math.round(ora(now - 30 * 864e5) * 10) / 10, ora_ossz: Math.round(ora(0) * 10) / 10,
+      munkalap_kesz: ml('elfogadva'), munkalap_nyitott: ml('folyamatban') + ml('kiosztva') + ml('kesz'),
+      szolgalatban: aktiv?.kezdete || null, utolso_szolgalat: utolso?.t || null,
+      postok: Object.fromEntries(postok.map(x => [x.kind, { db: x.db, elfogadva: x.elfogadva, nev: KINDS[x.kind]?.label || x.kind }])),
+    },
+    munkalapok, jarmuvek, kepzes, szemelyzeti: szemelyzeti.map(x => ({ ...x, tipus_nev: SZ_TIPUS[x.tipus]?.nev, ikon: SZ_TIPUS[x.tipus]?.ikon })), berek,
+    sajat: id === user.id, staff: user.isStaff, tipusok: Object.fromEntries(Object.entries(SZ_TIPUS).map(([k, v]) => [k, v.nev])),
+  };
+}
+
+// ======================================================================
+//  7) Lakossági bejelentés (nyilvános)
+// ======================================================================
+const LB_KAT = ['Kátyú / útburkolat-hiba', 'Hiányzó vagy sérült tábla', 'Közvilágítás', 'Csapadékvíz / elöntés', 'Síkosság', 'Akadály az úton', 'Növényzet / belátás', 'Egyéb'];
+const LB_ALLAPOT = { uj: '🆕 Beérkezett', folyamatban: '🟡 Folyamatban', munkalap: '🛠️ Munkalap készült', megoldva: '✅ Megoldva', elutasitva: '⛔ Nem kezeljük' };
+
+function lakossagiEmbed(env, l) {
+  return {
+    author: { name: `📮  Lakossági bejelentés · ${l.szam}`, icon_url: logoUrl(env), url: `${siteUrl(env)}/dolgozo.html#lakossagi` },
+    title: clip(l.kategoria, 256), description: clip(l.leiras, 3000), color: l.allapot === 'megoldva' ? 0x22c55e : l.allapot === 'elutasitva' ? 0x64748b : 0xef7a14,
+    fields: [
+      { name: '📍 Helyszín', value: clip(l.helyszin || (l.x != null ? `térképen jelölve (${Math.round(l.x)}, ${Math.round(l.z)})` : '—'), 200), inline: true },
+      { name: 'Állapot', value: LB_ALLAPOT[l.allapot], inline: true },
+      ...(l.nev ? [{ name: 'Bejelentő', value: clip(l.nev, 100), inline: true }] : []),
+    ],
+    ...(l.has_kep ? { image: { url: 'attachment://foto.' + (l.kep_ext || 'jpg') } } : {}),
+    footer: brandFooter(env), timestamp: new Date(l.letrehozva).toISOString(),
+  };
+}
+
+async function handleLakossagiUj(req, env) {
+  const b = await readBody(req);
+  if (b.weboldal) return { ok: true, szam: 'MK-LB-0000-000' };        // csapda a robotoknak
+  const ip = req.headers.get('CF-Connecting-IP') || 'helyi';
+  const ipHash = (await hmac(env.JWT_SECRET, 'ip:' + ip)).slice(0, 20);
+  const db = await one(env, 'SELECT COUNT(*) AS n FROM lakossagi WHERE ip_hash=?1 AND letrehozva > ?2', ipHash, Date.now() - 3600e3);
+  if (db.n >= 3) fail(429, 'Egy órán belül legfeljebb 3 bejelentést küldhetsz. Próbáld később.');
+  const kategoria = LB_KAT.includes(b.kategoria) ? b.kategoria : fail(400, 'Válassz kategóriát.');
+  const leiras = clip(String(b.leiras || '').trim(), 2000);
+  if (leiras.length < 10) fail(400, 'Írd le pár mondatban, mit tapasztaltál (legalább 10 karakter).');
+  const x = b.x !== undefined && b.x !== '' ? num0(b.x, -1e6, 1e6, null) : null, z = b.z !== undefined && b.z !== '' ? num0(b.z, -1e6, 1e6, null) : null;
+  if (x === null && !String(b.helyszin || '').trim()) fail(400, 'Jelöld meg a helyet a térképen, vagy írd be a címet.');
+  const kep = await readKep(b.file);
+  const l = { id: uuid(), szam: await kovSzam(env, 'lakossagi', 'MK-LB'), kategoria, leiras, helyszin: clip(b.helyszin || '', 200), x, z, nev: clip(b.nev || '', 80), elerhetoseg: clip(b.elerhetoseg || '', 120), allapot: 'uj', letrehozva: Date.now(), has_kep: kep ? 1 : 0, kep_ext: kep?.name.split('.').pop() };
+  if (kep) kep.name = 'foto.' + l.kep_ext;
+  const sent = await whSend(env, 'lakossagi', lakossagiEmbed(env, l), kep, [{ label: 'Kezelés a panelen', url: `${siteUrl(env)}/dolgozo.html#lakossagi` }]);
+  await run(env, `INSERT INTO lakossagi (id, szam, kategoria, leiras, helyszin, x, z, nev, elerhetoseg, ip_hash, allapot, has_kep, kep_ext, letrehozva, frissitve, discord_key, discord_message_id)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,'uj',?11,?12,?13,?13,?14,?15)`, l.id, l.szam, l.kategoria, l.leiras, l.helyszin, x, z, l.nev, l.elerhetoseg, ipHash, l.has_kep, l.kep_ext || null, l.letrehozva, sent?.key || null, sent?.messageId || null);
+  return { ok: true, szam: l.szam };
+}
+
+async function handleLakossagiStatusz(req, env) {
+  const szam = String(new URL(req.url).searchParams.get('szam') || '').toUpperCase().trim();
+  const l = await one(env, 'SELECT szam, kategoria, allapot, valasz, letrehozva, frissitve FROM lakossagi WHERE szam=?1', szam);
+  if (!l) fail(404, 'Nincs ilyen számú bejelentés.');
+  return { ...l, allapot_nev: LB_ALLAPOT[l.allapot] };
+}
+
+async function handleLakossagiMeta() {
+  return { kategoriak: LB_KAT, allapotok: LB_ALLAPOT };
+}
+
+async function handleLakossagi(req, env) {
+  await requireStaff(req, env);
+  const url = new URL(req.url);
+  const rows = await all(env, `SELECT * FROM lakossagi ORDER BY CASE allapot WHEN 'uj' THEN 0 WHEN 'folyamatban' THEN 1 WHEN 'munkalap' THEN 2 ELSE 3 END, letrehozva DESC LIMIT 300`);
+  return { rows: await Promise.all(rows.map(async l => ({ ...l, ip_hash: undefined, discord_key: undefined, discord_message_id: undefined, kep_url: l.has_kep ? await kepUrl(env, url.origin, 'lakossagi', l.id) : null }))), allapotok: LB_ALLAPOT, kategoriak: LB_KAT };
+}
+
+async function handleLakossagiKezel(req, env) {
+  const user = await requireStaff(req, env);
+  const b = await req.json();
+  const l = await one(env, 'SELECT * FROM lakossagi WHERE id=?1', b.id || '');
+  if (!l) fail(404, 'Nincs ilyen bejelentés.');
+  const now = Date.now();
+  if (b.munkalap) {
+    if (l.munkalap_id) fail(409, 'Ebből már készült munkalap.');
+    const m = await munkalapLetrehoz(env, user, { cim: `${l.kategoria}${l.helyszin ? ' – ' + l.helyszin : ''}`, leiras: `Lakossági bejelentés (${l.szam}):\n${l.leiras}`, helyszin: l.helyszin, x: l.x, z: l.z, prioritas: b.prioritas || 'normal', felelos: b.felelos, forras: l.id });
+    await run(env, `UPDATE lakossagi SET allapot='munkalap', munkalap_id=?2, kezelte=?3, frissitve=?4 WHERE id=?1`, l.id, m.id, user.username, now);
+  } else {
+    if (!LB_ALLAPOT[b.allapot]) fail(400, 'Ismeretlen állapot.');
+    await run(env, 'UPDATE lakossagi SET allapot=?2, valasz=?3, kezelte=?4, frissitve=?5 WHERE id=?1', l.id, b.allapot, clip(b.valasz || '', 500) || l.valasz, user.username, now);
+  }
+  const n = await one(env, 'SELECT * FROM lakossagi WHERE id=?1', l.id);
+  await whEdit(env, n.discord_key, n.discord_message_id, lakossagiEmbed(env, n));
+  return { ok: true, munkalap_id: n.munkalap_id };
+}
+const JARMU_SEED = [{"m": "2020_Volkswagen_Transporter_Plató", "n": "Volkswagen Transporter platós", "g": "Volkswagen", "k": "Platós", "e": 2020, "a": {"ules": 4, "loero": 180.0, "hajtas": "AWD", "vmax": 200.0, "tank": 40.0, "hossz": 6.16, "kerek": 4}, "s": 0}, {"m": "2020_Mercedes-Benz_Sprinter", "n": "Mercedes-Benz Sprinter", "g": "Mercedes-Benz", "k": "Kisbusz / furgon", "e": 2020, "a": {"ules": 2, "loero": 180.0, "hajtas": "AWD", "vmax": 288.0, "tank": 40.0, "hossz": 7.45, "kerek": 4, "extra": ["Villogok"]}, "s": 1}, {"m": "2018_Volkswagen_Amarok_MK", "n": "Volkswagen Amarok", "g": "Volkswagen", "k": "Pickup", "e": 2018, "a": {"ules": 4, "loero": 180.0, "hajtas": "AWD", "vmax": 209.0, "tank": 40.0, "hossz": 5.46, "kerek": 4}, "s": 2}, {"m": "MK_Traktor_Kasza", "n": "Traktor kaszával", "g": "", "k": "Munkagép", "e": null, "a": {"ules": 1, "loero": 100.0, "hajtas": "RWD", "vmax": 24.0, "tank": 80.0, "hossz": 5.52, "kerek": 4, "extra": ["funyiro"]}, "s": 3}, {"m": "2010_Mercedes_Ut", "n": "Mercedes útüzemeltetési (kaszás)", "g": "Mercedes-Benz", "k": "Tehergépjármű", "e": 2010, "a": {"ules": 2, "loero": 180.0, "hajtas": "AWD", "vmax": 273.0, "tank": 40.0, "hossz": 8.12, "kerek": 4, "extra": ["funyiro"]}, "s": 4}, {"m": "2020_Volkswagen_Transporter_Trailer", "n": "Volkswagen Transporter utánfutóval", "g": "Volkswagen", "k": "Platós", "e": 2020, "a": {"ules": 4, "loero": 180.0, "hajtas": "AWD", "vmax": 200.0, "tank": 40.0, "hossz": 6.16, "kerek": 4, "extra": ["Trailer"]}, "s": 5}, {"m": "2020_Mercedes-Benz_Sprinter-KEK", "n": "Mercedes-Benz Sprinter (kék)", "g": "Mercedes-Benz", "k": "Kisbusz / furgon", "e": 2020, "a": {"ules": 2, "loero": 180.0, "hajtas": "AWD", "vmax": 225.0, "tank": 40.0, "hossz": 7.45, "kerek": 4, "extra": ["Villogok"]}, "s": 6}, {"m": "2020_Fiat_Ducato_MK", "n": "Fiat Ducato", "g": "Fiat", "k": "Kisbusz / furgon", "e": 2020, "a": {"ules": 2, "loero": 180.0, "hajtas": "AWD", "vmax": 236.0, "tank": 40.0, "hossz": 6.86, "kerek": 4, "extra": ["Villogok"]}, "s": 7}, {"m": "PAVER", "n": "Aszfaltterítő (paver)", "g": "", "k": "Munkagép", "e": null, "a": {"ules": 1, "loero": 100.0, "hajtas": "AWD", "vmax": 52.0, "tank": 40.0, "hossz": 7.25, "kerek": 4, "extra": ["Asfalt"]}, "s": 8}, {"m": "uthenger", "n": "Úthenger", "g": "", "k": "Munkagép", "e": null, "a": {"ules": 1, "loero": 100.0, "hajtas": "AWD", "vmax": 11.0, "tank": 40.0, "hossz": 4.09, "kerek": 5, "extra": ["roller"]}, "s": 9}, {"m": "2011_Volkswagen_Caddy_Tulmeret", "n": "Volkswagen Caddy (túlméret-kísérő)", "g": "Volkswagen", "k": "Személyautó", "e": 2011, "a": {"ules": 2, "loero": 160.0, "hajtas": "AWD", "vmax": 215.0, "tank": 40.0, "hossz": 5.32, "kerek": 4, "extra": ["Villogok"]}, "s": 10}, {"m": "2011_Volkswagen_Caddy", "n": "Volkswagen Caddy", "g": "Volkswagen", "k": "Személyautó", "e": 2011, "a": {"ules": 2, "loero": 160.0, "hajtas": "AWD", "vmax": 215.0, "tank": 40.0, "hossz": 5.32, "kerek": 4}, "s": 11}, {"m": "MercedesKamion2", "n": "Mercedes kamion (2)", "g": "Mercedes-Benz", "k": "Tehergépjármű", "e": null, "a": {"ules": 2, "loero": 500.0, "hajtas": "AWD", "vmax": 302.0, "tank": 40.0, "hossz": 8.15, "kerek": 6, "extra": ["Trailer"]}, "s": 12}, {"m": "Oversized_trailer", "n": "Túlméretes pótkocsi", "g": "", "k": "Pótkocsi", "e": null, "a": {"ules": 0, "hossz": 16.24, "extra": ["Trailer2", "funyiro"]}, "s": 13}, {"m": "Digital_Trailer", "n": "Digitális vezérlésű pótkocsi", "g": "", "k": "Pótkocsi", "e": null, "a": {"ules": 0, "hossz": 16.24, "extra": ["Trailer2", "funyiro"]}, "s": 14}, {"m": "MercedesKamion", "n": "Mercedes kamion", "g": "Mercedes-Benz", "k": "Tehergépjármű", "e": null, "a": {"ules": 2, "loero": 500.0, "hajtas": "AWD", "vmax": 302.0, "tank": 40.0, "hossz": 8.15, "kerek": 6, "extra": ["Trailer"]}, "s": 15}, {"m": "Oversized_trailer_KONTENER", "n": "Túlméretes pótkocsi konténerrel", "g": "", "k": "Pótkocsi", "e": null, "a": {"ules": 0, "hossz": 16.24, "extra": ["Trailer2", "funyiro"]}, "s": 16}];
+
+async function jarmuSeed(env) {
+  const s = await getSettings(env);
+  if (s.jarmu_seed === '1') return;
+  await env.DB.batch(JARMU_SEED.map(t => env.DB.prepare('INSERT OR IGNORE INTO jarmu_tipusok (id, nev, gyarto, evjarat, kategoria, modell_nev, adatok, sort) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
+    .bind('rbx:' + t.m, t.n, t.g, t.e, t.k, t.m, JSON.stringify(t.a), t.s)));
+  await setSettings(env, { jarmu_seed: '1' });
+}
+
+// Roblox-azonosító az adatlapon (a játék-integrációhoz)
+async function handleAdatlapRoblox(req, env) {
+  const user = await requireWorker(req, env);
+  const b = await req.json();
+  const id = String(b.id || user.id);
+  if (id !== user.id && !user.isStaff) fail(403, 'Csak a sajátodat állíthatod be.');
+  const rid = String(b.roblox_id || '').trim();
+  if (rid && !/^\d{1,15}$/.test(rid)) fail(400, 'A Roblox ID csak számjegyekből áll (a profilod linkjében látszik: roblox.com/users/<ID>/profile).');
+  if (rid) { const dup = await one(env, 'SELECT id FROM users WHERE roblox_id=?1 AND id!=?2', rid, id); if (dup) fail(409, 'Ez a Roblox ID már egy másik fiókhoz tartozik.'); }
+  await run(env, 'UPDATE users SET roblox_id=?2 WHERE id=?1', id, rid || null);
+  return { ok: true };
+}
+
+
 const ROUTES = {
   'GET /': () => ({ ok: true, name: 'MK API', version: 3 }),
   'GET /health': (req, env) => ({ ok: true, discord: Object.keys(webhooks(env)), bot: botReady(env) }),
@@ -2748,6 +3759,40 @@ const ROUTES = {
   'POST /discord/sync-all': handleDiscordSyncAll,
   'POST /discord/register-commands': handleRegisterCommands,
   'POST /interactions': handleInteraction,
+  'GET /kep': handleKep,
+  'GET /szolgalat': handleSzolgalat,
+  'POST /szolgalat/be': handleSzolgalatBe,
+  'POST /szolgalat/ki': handleSzolgalatKi,
+  'GET /szolgalat/naplo': handleSzolgalatNaplo,
+  'POST /jatek/szolgalat': handleJatekSzolgalat,
+  'POST /jatek/jarmu': handleJatekJarmu,
+  'GET /munkalapok': handleMunkalapok,
+  'POST /munkalap': handleMunkalapUj,
+  'POST /munkalap/muvelet': handleMunkalapMuvelet,
+  'GET /utinfo': handleUtinfo,
+  'GET /utinfo/osszes': handleUtinfoOsszes,
+  'POST /utinfo': handleUtinfoUj,
+  'POST /utinfo/felold': handleUtinfoFelold,
+  'GET /jarmuvek': handleJarmuvek,
+  'GET /jarmu': handleJarmu,
+  'POST /jarmu': handleJarmuMentes,
+  'POST /jarmu/torles': handleJarmuTorles,
+  'POST /jarmu/tipus': handleJarmuTipus,
+  'POST /jarmu/naplo': handleJarmuNaplo,
+  'POST /jarmu/naplo/torles': handleJarmuNaploTorles,
+  'GET /kepzesek': handleKepzesek,
+  'GET /kepzes': handleKepzes,
+  'POST /kepzes': handleKepzesMentes,
+  'POST /kepzes/kitolt': handleKepzesKitolt,
+  'GET /kepzes/eredmenyek': handleKepzesEredmenyek,
+  'POST /szemelyzeti': handleSzemelyzetiUj,
+  'GET /adatlap': handleAdatlap,
+  'POST /adatlap/roblox': handleAdatlapRoblox,
+  'GET /lakossagi/meta': handleLakossagiMeta,
+  'POST /lakossagi/uj': handleLakossagiUj,
+  'GET /lakossagi/statusz': handleLakossagiStatusz,
+  'GET /lakossagi': handleLakossagi,
+  'POST /lakossagi/kezel': handleLakossagiKezel,
 };
 
 export default {

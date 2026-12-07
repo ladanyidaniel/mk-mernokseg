@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Élő útinfó – Mezőkovácsházi Mérnökség</title>
+  <meta name="description" content="Mezőkovácsháza aktuális útlezárásai, terelései és útmunkái egy térképen.">
+  <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/mk.css?v=11">
+  <script src="assets/js/mk.js?v=8"></script>
+  <script src="assets/js/terkep.js?v=1"></script>
+  <style>
+    .page { padding: 28px 0 60px; }
+    .uhead { display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+    .uhead h1 { margin: 0; font-size: clamp(1.6rem, 3vw, 2.2rem); }
+    .uhead p { margin: 4px 0 0; color: var(--aszfalt-2); }
+    .live { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: .9rem; color: var(--aszfalt-2); }
+    .live::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 4px rgba(34,197,94,.2); }
+    .ugrid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; align-items: start; }
+    #map { height: min(72vh, 720px); }
+    .side { display: grid; gap: 12px; max-height: min(72vh, 720px); overflow: auto; padding-right: 4px; }
+    .side h3 { margin: 6px 0 0; font-size: 1rem; color: var(--aszfalt-2); }
+    .lzc { background: var(--surface); border: 1px solid var(--beton-3); border-left: 5px solid var(--piros); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; display: grid; gap: 4px; }
+    .lzc.felszakasz, .lzc.munka, .lzc.sebesseg { border-left-color: var(--sarga); }
+    .lzc.tereles, .lzc.egyeb { border-left-color: var(--kozut); }
+    .lzc.old { border-left-color: var(--zold); opacity: .8; }
+    .lzc.sel { outline: 2px solid var(--kozut); }
+    .lzc b { font-size: 1rem; }
+    .lzc .m { font-size: .85rem; color: var(--aszfalt-2); }
+    .lzc .acts { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+    .draw { background: var(--surface); border: 1px solid var(--kozut); border-radius: var(--radius); padding: 14px; display: grid; gap: 10px; }
+    .tools { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tools button[aria-pressed="true"] { background: var(--kozut); color: #111; border-color: var(--kozut); }
+    @media (max-width: 960px) { .ugrid { grid-template-columns: 1fr; } .side { max-height: none; } #map { height: 60vh; } }
+  </style>
+</head>
+<body data-page="utinfo">
+<header id="topbar"></header>
+<main class="page">
+  <div class="wrap">
+    <div class="uhead">
+      <div><h1>🚧 Élő útinfó</h1><p>Mezőkovácsháza útlezárásai, terelései és útmunkái. A lista magától frissül.</p></div>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span class="live" id="upd">Betöltés…</span><button class="btn" id="bNew" hidden>＋ Új lezárás</button></div>
+    </div>
+    <div class="ugrid">
+      <div id="map"></div>
+      <aside class="side" id="side"><div class="skeleton" style="height:120px"></div></aside>
+    </div>
+  </div>
+</main>
+<footer id="footer"></footer>
+<script>
+(async () => {
+  const { api, esc, fmt, toast } = MK;
+  const T = { teljes: '⛔ Teljes útlezárás', felszakasz: '🚧 Félpályás lezárás', sebesseg: '🐢 Sebességkorlátozás', tereles: '↪️ Terelés', munka: '🦺 Útmunka', egyeb: 'ℹ️ Egyéb' };
+  let D = { aktiv: [], kozelgo: [], feloldott: [] }, sel = location.hash.slice(1) || null, staffAll = null;
+  let draw = null;      // { tool: 'lezart'|'tereles'|'munka'|'pont', vonalak: [], cur: [], pontok: [] }
+  const mapEl = document.getElementById('map');
+  const map = await MKTerkep.create(mapEl, {
+    onView: () => paint(),
+    onClick: (w, e) => {
+      if (draw) {
+        if (draw.tool === 'pont') draw.pontok.push({ p: w, t: 'jelzes' });
+        else draw.cur.push(w);
+        paint(); renderSide(); return;
+      }
+      const g = e.target.closest('[data-id]');
+      if (g?.dataset.id) select(g.dataset.id);
+    },
+  });
+  mapEl.insertAdjacentHTML('beforeend', `<div class="mkmap-legend"><span><i style="border-color:#dc2626"></i>Lezárt szakasz</span><span><i style="border-color:#ee7203;border-top-style:dashed"></i>Terelőút</span><span><i style="border-color:#eab308"></i>Útmunka</span></div>`);
+
+  const all = () => [...D.aktiv, ...D.kozelgo, ...D.feloldott];
+  function paint() {
+    let o = '';
+    for (const l of [...D.kozelgo, ...D.aktiv]) o += MKTerkep.lezarasSvg(l.geo, map.px, { kiemelt: l.id === sel, id: l.id });
+    if (draw) {
+      const g = { vonalak: [...draw.vonalak, ...(draw.cur.length > 1 ? [{ t: draw.tool === 'pont' ? 'lezart' : draw.tool, p: draw.cur }] : [])], pontok: draw.pontok };
+      o += MKTerkep.lezarasSvg(g, map.px, { kiemelt: true });
+      for (const p of draw.cur) o += `<circle cx="${p[0]}" cy="${p[1]}" r="${map.px(5)}" fill="#fff" stroke="#111" stroke-width="${map.px(2)}"/>`;
+    }
+    map.layer.innerHTML = o;
+  }
+  function select(id, zoom = true) {
+    sel = id; history.replaceState(null, '', '#' + id);
+    const l = all().find(x => x.id === id);
+    if (l && zoom) { const b = MKTerkep.bounds(MKTerkep.geoPoints(l.geo)); if (b) map.fit(b, 0.6); }
+    paint(); renderSide();
+    document.querySelector(`.lzc[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  const when = l => l.vege ? `${fmt.dt(l.kezdete)} – ${fmt.dt(l.vege)}` : `${fmt.dt(l.kezdete)}-tól visszavonásig`;
+  const card = (l, old) => `<div class="lzc ${l.tipus} ${old ? 'old' : ''} ${l.id === sel ? 'sel' : ''}" data-id="${l.id}" tabindex="0">
+      <span class="m">${T[l.tipus] || ''}</span><b>${esc(l.cim)}</b>
+      ${l.helyszin ? `<span class="m">📍 ${esc(l.helyszin)}</span>` : ''}
+      <span class="m">${old ? `✅ Feloldva ${fmt.ago(l.feloldva_at)}` : when(l)}</span>
+      ${l.id === sel && l.leiras ? `<div class="small" style="white-space:pre-wrap">${esc(l.leiras)}</div>` : ''}
+      ${l.id === sel && l.tereles ? `<div class="small"><b>Terelés:</b> ${esc(l.tereles)}</div>` : ''}
+      ${MK.user?.isStaff && !old ? `<div class="acts"><button class="btn sm green" data-act="felold">Feloldás</button><button class="btn sm ghost" data-act="hossz">Vége módosítása</button></div>` : ''}
+    </div>`;
+  function renderSide() {
+    const side = document.getElementById('side');
+    if (draw) { side.innerHTML = drawPanel(); bindDraw(); return; }
+    side.innerHTML =
+      `<h3>Most érvényes (${D.aktiv.length})</h3>${D.aktiv.map(l => card(l)).join('') || '<div class="empty"><strong>Nincs lezárás.</strong>Minden út szabadon járható.</div>'}` +
+      (D.kozelgo.length ? `<h3>Hamarosan</h3>${D.kozelgo.map(l => card(l)).join('')}` : '') +
+      (D.feloldott.length ? `<h3>Nemrég feloldva</h3>${D.feloldott.map(l => card(l, true)).join('')}` : '');
+  }
+  document.getElementById('side').addEventListener('click', async e => {
+    const c = e.target.closest('.lzc'); if (!c || draw) return;
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (!act) return select(c.dataset.id);
+    if (act === 'felold') {
+      if (!confirm('Feloldod a lezárást? A Discord-üzenet is frissül.')) return;
+      try { await api('/utinfo/felold', { method: 'POST', body: { id: c.dataset.id } }); toast('Feloldva.'); load(); } catch (err) { toast(err.message, 'err'); }
+    }
+    if (act === 'hossz') {
+      const v = prompt('Új vége (ÉÉÉÉ-HH-NN ÓÓ:PP), üresen: visszavonásig', '');
+      if (v === null) return;
+      const ms = v.trim() ? Date.parse(v.trim().replace(' ', 'T')) : null;
+      if (v.trim() && !ms) return toast('Érvénytelen időpont.', 'err');
+      try { await api('/utinfo/felold', { method: 'POST', body: { id: c.dataset.id, vege: ms } }); toast('Módosítva.'); load(); } catch (err) { toast(err.message, 'err'); }
+    }
+  });
+
+  // ── Új lezárás rajzolása (vezetőség) ───────────────────────────────
+  const localNow = (d = new Date()) => { d = new Date(d); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+  let form = {};
+  function drawPanel() {
+    const n = draw.vonalak.length + draw.pontok.length + (draw.cur.length > 1 ? 1 : 0);
+    return `<div class="draw"><b>Új lezárás</b>
+      <div class="small muted">Válaszd ki, mit rajzolsz, majd kattints a térképre. Egy vonal két vagy több pontból áll, a „Vonal kész” gombbal zárod le.</div>
+      <div class="tools" role="group" aria-label="Rajzolás">
+        ${[['lezart', '⛔ Lezárt szakasz'], ['tereles', '↪️ Terelőút'], ['munka', '🦺 Útmunka'], ['pont', '📍 Pont']].map(([k, l]) => `<button type="button" class="btn sm ghost" data-tool="${k}" aria-pressed="${draw.tool === k}">${l}</button>`).join('')}
+      </div>
+      <div class="tools"><button type="button" class="btn sm" id="dDone" ${draw.cur.length < 2 ? 'disabled' : ''}>Vonal kész</button><button type="button" class="btn sm ghost" id="dUndo">↶ Utolsó pont</button><span class="small muted" style="align-self:center">${n} elem a térképen</span></div>
+      <form class="form" id="dForm">
+        <div class="field"><label>Cím *</label><input name="cim" required maxlength="150" placeholder="pl. Fő utca – félpályás lezárás" value="${esc(form.cim || '')}"></div>
+        <div class="row"><div class="field"><label>Típus</label><select name="tipus">${Object.entries(T).map(([k, v]) => `<option value="${k}" ${form.tipus === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <div class="field"><label>Helyszín</label><input name="helyszin" maxlength="200" value="${esc(form.helyszin || '')}" placeholder="pl. Fő u. 10–24."></div></div>
+        <div class="row"><div class="field"><label>Kezdete</label><input type="datetime-local" name="kezdete" value="${form.kezdete || localNow()}"></div>
+        <div class="field"><label>Vége (üres: visszavonásig)</label><input type="datetime-local" name="vege" value="${form.vege || ''}"></div></div>
+        <div class="field"><label>Leírás</label><textarea name="leiras" rows="3" maxlength="2000">${esc(form.leiras || '')}</textarea></div>
+        <div class="field"><label>Terelőút szövegesen</label><input name="tereles" maxlength="500" value="${esc(form.tereles || '')}" placeholder="pl. a Petőfi utcán át"></div>
+        <div class="form-actions"><button class="btn">Közzététel</button><button type="button" class="btn ghost" id="dCancel">Mégse</button></div>
+        <span class="small muted">Megjelenik a térképen és a Discord #útinfó csatornában. A vége után magától feloldódik.</span>
+      </form></div>`;
+  }
+  function bindDraw() {
+    const side = document.getElementById('side'), f = document.getElementById('dForm');
+    const keep = () => { for (const el of f.elements) if (el.name) form[el.name] = el.value; };
+    side.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { keep(); if (draw.cur.length > 1) draw.vonalak.push({ t: draw.tool, p: draw.cur }); draw.cur = []; draw.tool = b.dataset.tool; paint(); renderSide(); });
+    document.getElementById('dDone').onclick = () => { keep(); draw.vonalak.push({ t: draw.tool, p: draw.cur }); draw.cur = []; paint(); renderSide(); };
+    document.getElementById('dUndo').onclick = () => { keep(); if (draw.cur.length) draw.cur.pop(); else if (draw.tool === 'pont') draw.pontok.pop(); else draw.vonalak.pop(); paint(); renderSide(); };
+    document.getElementById('dCancel').onclick = () => { draw = null; form = {}; mapEl.classList.remove('pick'); paint(); renderSide(); };
+    f.onsubmit = async ev => {
+      ev.preventDefault(); keep();
+      if (draw.cur.length > 1) { draw.vonalak.push({ t: draw.tool, p: draw.cur }); draw.cur = []; }
+      if (!draw.vonalak.length && !draw.pontok.length) return toast('Rajzold be a lezárást a térképre.', 'warn');
+      const btn = f.querySelector('.btn'); btn.disabled = true;
+      try {
+        const r = await api('/utinfo', { method: 'POST', body: { cim: form.cim, tipus: form.tipus, helyszin: form.helyszin, leiras: form.leiras, tereles: form.tereles,
+          kezdete: form.kezdete ? Date.parse(form.kezdete) : Date.now(), vege: form.vege ? Date.parse(form.vege) : null, geo: { vonalak: draw.vonalak, pontok: draw.pontok } } });
+        toast(r.discord ? 'Közzétéve, a Discordra is kikerült.' : 'Közzétéve.');
+        draw = null; form = {}; mapEl.classList.remove('pick'); sel = r.id; await load();
+      } catch (err) { toast(err.message, 'err'); btn.disabled = false; }
+    };
+  }
+  document.getElementById('bNew').onclick = () => { draw = { tool: 'lezart', vonalak: [], cur: [], pontok: [] }; mapEl.classList.add('pick'); renderSide(); };
+
+  async function load() {
+    try { D = await api('/utinfo'); }
+    catch (err) { document.getElementById('side').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+    document.getElementById('upd').textContent = `${D.aktiv.length} aktív · frissítve ${fmt.time(Date.now())}`;
+    if (!draw) renderSide();
+    paint();
+  }
+  await load();
+  if (sel && all().some(l => l.id === sel)) select(sel);
+  setInterval(() => { if (!draw && document.visibilityState === 'visible') load(); }, 60000);
+  MK.ready.then(u => { if (u?.isStaff) { document.getElementById('bNew').hidden = false; renderSide(); } });
+})();
+</script>
+</body>
+</html>
