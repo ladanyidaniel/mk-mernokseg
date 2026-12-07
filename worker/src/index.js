@@ -3141,7 +3141,7 @@ function cleanGeo(g) {
   const all = [...vonalak.flat(), ...pontok.map(p => p.p), ...terulet];
   if (!all.length) fail(400, 'Jelöld be a térképen a lezárást (legalább egy vonal vagy pont).');
   const xs = all.map(p => p[0]), zs = all.map(p => p[1]);
-  return { vonalak: vonalak.map((p, i) => ({ t: tipusok[i], p })), pontok, terulet, kozep: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2] };
+  return { alap: g?.alap === 'jatek' ? 'jatek' : 'osm', vonalak: vonalak.map((p, i) => ({ t: tipusok[i], p })), pontok, terulet, kozep: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2] };
 }
 
 async function utinfoLejarat(env) {

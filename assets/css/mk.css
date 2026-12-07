@@ -440,3 +440,6 @@ a.wcard:hover { border-color: var(--aszfalt-2); color: inherit; }
 .profile-head h2 { margin: 0; }
 .entry { display: grid; grid-template-columns: 30px 1fr; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--beton-3); }
 .entry:last-child { border-bottom: 0; }
+
+.mkmap-attr { position: absolute; right: 6px; bottom: 4px; font-size: .7rem; background: rgba(255,255,255,.85); color: #444; padding: 1px 6px; border-radius: 4px; pointer-events: auto; }
+.mkmap-attr a { color: #2a5db0; }

@@ -8,7 +8,7 @@
   <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/css/mk.css?v=12">
   <script src="assets/js/mk.js?v=8"></script>
-  <script src="assets/js/terkep.js?v=1"></script>
+  <script src="assets/js/terkep.js?v=2"></script>
   <style>
     .page { padding: 28px 0 60px; }
     .uhead { display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
@@ -84,14 +84,14 @@
   function select(id, zoom = true) {
     sel = id; history.replaceState(null, '', '#' + id);
     const l = all().find(x => x.id === id);
-    if (l && zoom) { const b = MKTerkep.bounds(MKTerkep.geoPoints(l.geo)); if (b) map.fit(b, 0.6); }
+    if (l && zoom && l.geo.alap === 'osm') { const b = MKTerkep.bounds(MKTerkep.geoPoints(l.geo)); if (b) map.fit(b, 0.6); }
     paint(); renderSide();
     document.querySelector(`.lzc[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
   const when = l => l.vege ? `${fmt.dt(l.kezdete)} – ${fmt.dt(l.vege)}` : `${fmt.dt(l.kezdete)}-tól visszavonásig`;
   const card = (l, old) => `<div class="lzc ${l.tipus} ${old ? 'old' : ''} ${l.id === sel ? 'sel' : ''}" data-id="${l.id}" tabindex="0">
       <span class="m">${T[l.tipus] || ''}</span><b>${esc(l.cim)}</b>
-      ${l.helyszin ? `<span class="m">📍 ${esc(l.helyszin)}</span>` : ''}
+      ${l.helyszin ? `<span class="m">📍 ${esc(l.helyszin)}</span>` : ''}${l.geo.alap !== 'osm' ? '<span class="m">🗺️ A régi (játékbeli) térképen rögzítve, ezért itt nem látszik.</span>' : ''}
       <span class="m">${old ? `✅ Feloldva ${fmt.ago(l.feloldva_at)}` : when(l)}</span>
       ${l.id === sel && l.leiras ? `<div class="small" style="white-space:pre-wrap">${esc(l.leiras)}</div>` : ''}
       ${l.id === sel && l.tereles ? `<div class="small"><b>Terelés:</b> ${esc(l.tereles)}</div>` : ''}
