@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jelentkezés – Mezőkovácsházi Mérnökség</title>
   <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/mk.css?v=11">
+  <link rel="stylesheet" href="assets/css/mk.css?v=12">
   <script src="assets/js/mk.js?v=8"></script>
   <style>
     .page { padding: 48px 0; }
@@ -42,6 +42,7 @@ const TYPES = {
   foglalas: { label: 'Oktatás', img: 'eligazitas', sign: 'green' },
   toborzas: { label: 'Toborzás', img: 'ejszakai-muszak', sign: 'orange' },
   lezaras: { label: 'Útinfo', img: 'utlezaras', sign: '' },
+  szolgalat: { label: 'Szolgálat', img: 'utellenorzes', sign: 'green' },
 };
 
 async function load() {
@@ -77,7 +78,7 @@ async function load() {
           <div><dt>Típus</dt><dd>${t.label}</dd></div>
           <div><dt>Időpont</dt><dd>${fmt.wd(ev.start_time)}, ${fmt.range(ev.start_time, ev.end_time)}</dd></div>
           ${ev.location ? `<div><dt>Helyszín</dt><dd>${esc(ev.location)}</dd></div>` : ''}
-          ${ev.type === 'foglalas' && !ev.opts?.hideHost ? `<div><dt>Oktató</dt><dd>${esc(ev.creator_name || '–')}</dd></div>` : ''}
+          ${(ev.type === 'foglalas' || ev.type === 'szolgalat') && !ev.opts?.hideHost ? `<div><dt>${ev.type === 'szolgalat' ? 'Szolgálatvezető' : 'Oktató'}</dt><dd>${esc(ev.creator_name || '–')}</dd></div>` : ''}
           ${ev.type !== 'lezaras' ? `<div><dt>Létszám</dt><dd>${ev.booked}${ev.max_slots ? ' / ' + ev.max_slots : ''} fő${full ? ' (betelt)' : ''}</dd></div>` : ''}
         </dl>
         ${action}

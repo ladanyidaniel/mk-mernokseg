@@ -123,10 +123,11 @@ const EVENT_TYPES = {
   lezaras:  { label: 'Útinfo / lezárás', wh: 'utinfo',   color: 0x3b82f6, img: 'utlezaras.jpg' },
   toborzas: { label: 'Toborzás',         wh: 'toborzas', color: 0xef7a14, img: 'ejszakai-muszak.jpg' },
   foglalas: { label: 'Oktatás',          wh: 'oktatas',  color: 0x22c55e, img: 'eligazitas.jpg' },
+  szolgalat: { label: 'Szolgálat',       wh: 'szolgalat', color: 0x16a34a, img: 'utellenorzes.jpg' },
 };
 
 // Ha egy webhook-kulcs nincs megadva, ezekre esik vissza.
-const WH_FALLBACK = { feladatok: 'projektek', szolgalatban: 'szolgalati', jarmuvek: 'log', lakossagi: 'log', oktatas: 'log', toborzas: 'utinfo', tickets: 'log', projektek: 'log', muszaki: 'projektek', eredmenyek: 'palyazatok' };
+const WH_FALLBACK = { szolgalat: 'szolgalati', feladatok: 'projektek', szolgalatban: 'szolgalati', jarmuvek: 'log', lakossagi: 'log', oktatas: 'log', toborzas: 'utinfo', tickets: 'log', projektek: 'log', muszaki: 'projektek', eredmenyek: 'palyazatok' };
 
 // ======================================================================
 //  Segédfüggvények
@@ -360,6 +361,7 @@ async function initDB(env) {
     `CREATE INDEX IF NOT EXISTS idx_ke_user ON kepzes_eredmenyek(user_id, kepzes_id)`,
     `CREATE TABLE IF NOT EXISTS szemelyzeti (id TEXT PRIMARY KEY, user_id TEXT, tipus TEXT, cim TEXT, leiras TEXT, lathato INTEGER DEFAULT 1, letrehozta TEXT, letrehozta_nev TEXT, ido INTEGER, lejar TEXT)`,
     `CREATE TABLE IF NOT EXISTS lakossagi (id TEXT PRIMARY KEY, szam TEXT, kategoria TEXT, leiras TEXT, helyszin TEXT, x REAL, z REAL, nev TEXT, elerhetoseg TEXT, ip_hash TEXT, allapot TEXT, valasz TEXT, kezelte TEXT, munkalap_id TEXT, has_kep INTEGER DEFAULT 0, kep_ext TEXT, letrehozva INTEGER, frissitve INTEGER, discord_key TEXT, discord_message_id TEXT)`,
+    `CREATE TABLE IF NOT EXISTS dc_uzenetek (id TEXT PRIMARY KEY, csatorna TEXT, discord_key TEXT, message_id TEXT, title TEXT, body TEXT, opts TEXT, file_name TEXT, created_by TEXT, created_by_name TEXT, created_at INTEGER, updated_at INTEGER)`,
     `CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, number TEXT, title TEXT, data TEXT, created_by TEXT, created_by_name TEXT, created_at INTEGER, updated_at INTEGER, updated_by TEXT, deleted INTEGER DEFAULT 0, discord_message_id TEXT)`,
   ];
   await env.DB.batch(stmts.map(s => env.DB.prepare(s)));
@@ -876,7 +878,7 @@ async function handlePostImage(req, env) {
 // ======================================================================
 //  Események (útinfo, toborzás, oktatás) és jelentkezések
 // ======================================================================
-const EVENT_HEAD = { lezaras: '🚧  Útinfo – lezárás', toborzas: '📣  Toborzás', foglalas: '🎓  Oktatás' };
+const EVENT_HEAD = { lezaras: '🚧  Útinfo – lezárás', toborzas: '📣  Toborzás', foglalas: '🎓  Oktatás', szolgalat: '🦺  Szolgálat' };
 
 function eventMainLink(env, ev) {
   const site = siteUrl(env);
@@ -907,7 +909,7 @@ function eventEmbed(env, ev, booked) {
     );
   }
   if (ev.type !== 'lezaras' && !o.hideHost) {
-    fields.push({ name: ev.type === 'foglalas' ? '👤 Oktató' : '👤 Szervező', value: ev.creator_name || '—', inline: true });
+    fields.push({ name: ev.type === 'foglalas' ? '👤 Oktató' : ev.type === 'szolgalat' ? '👤 Szolgálatvezető' : '👤 Szervező', value: ev.creator_name || '—', inline: true });
   }
   if (ev.type !== 'lezaras' && !o.hideSlots) {
     const full = ev.max_slots > 0 && booked >= ev.max_slots;
@@ -958,7 +960,7 @@ async function handleGetEvents(req, env) {
     rows.forEach(r => { r.my_booking = mine.has(r.id); });
   }
   rows.forEach(r => { r.opts = parseOpts(r.opts); if (r.opts.location) r.location = r.opts.location; });
-  return rows;
+  return user?.isWorker ? rows : rows.filter(r => r.type !== 'szolgalat');
 }
 
 // GET /event?id=…
@@ -993,7 +995,7 @@ async function handleCreateEvent(req, env, ctx) {
   const user = await requireStaff(req, env);
   const b = await req.json();
   if (!EVENT_TYPES[b.type]) fail(400, 'Ismeretlen eseménytípus.');
-  if (user.isSupervisor && !user.isAdmin && b.type !== 'foglalas') fail(403, 'Supervisorként csak oktatást hirdethetsz.');
+  if (user.isSupervisor && !user.isAdmin && !['foglalas', 'szolgalat'].includes(b.type)) fail(403, 'Supervisorként oktatást és szolgálatot hirdethetsz.');
   const e = parseEventInput(b);
   if (e.end_time <= e.start_time) fail(400, 'A vége legyen később, mint a kezdés.');
   const opts = cleanOpts(b.opts);
@@ -1049,6 +1051,7 @@ async function handleBook(req, env, ctx) {
   const ev = await one(env, 'SELECT * FROM events WHERE id=?1', event_id);
   if (!ev) fail(404, 'Az esemény nem található.');
   if (ev.type === 'lezaras') fail(400, 'Útinfóra nem lehet jelentkezni.');
+  if (ev.type === 'szolgalat' && !user.isWorker) fail(403, 'Szolgálatra csak a mérnökség dolgozói jelentkezhetnek.');
   if (ev.end_time < Date.now()) fail(400, 'Ez az esemény már lezajlott.');
   if (await one(env, 'SELECT id FROM bookings WHERE event_id=?1 AND user_id=?2', event_id, user.id)) fail(409, 'Már jelentkeztél erre az eseményre.');
   const count = await bookedCount(env, event_id);
@@ -1949,7 +1952,7 @@ async function handleInteraction(req, env) {
   }
   if (name === 'esemenyek') {
     const evs = await all(env, 'SELECT * FROM events WHERE end_time>=?1 ORDER BY start_time LIMIT 10', Date.now());
-    const lines = evs.map(e => `${{ lezaras: '🚧', toborzas: '📣', foglalas: '🎓' }[e.type] || '📌'} **${e.title}** — ${dts(e.start_time, 'f')} (${dts(e.start_time, 'R')})${e.type !== 'lezaras' ? ` · [jelentkezés](${site}/foglalas.html?event=${e.id})` : ''}`);
+    const lines = evs.map(e => `${{ lezaras: '🚧', toborzas: '📣', foglalas: '🎓', szolgalat: '🦺' }[e.type] || '📌'} **${e.title}** — ${dts(e.start_time, 'f')} (${dts(e.start_time, 'R')})${e.type !== 'lezaras' ? ` · [jelentkezés](${site}/foglalas.html?event=${e.id})` : ''}`);
     return ephemeral([{ author: { name: '📅  Közelgő események', icon_url: logoUrl(env) }, description: lines.join('\n') || 'Most nincs meghirdetett esemény.', color: 0xef7a14, footer: foot }]);
   }
   if (name === 'profil') {
@@ -3679,6 +3682,86 @@ async function handleAdatlapRoblox(req, env) {
   return { ok: true };
 }
 
+// ======================================================================
+//  Csak Discordra kerülő üzenetek (a weboldalon nem jelennek meg)
+// ======================================================================
+const DC_CSATORNAK = {
+  utinfo: { nev: 'Útinfó', head: '🚧  Útinfó' }, bejelentesek: { nev: 'Bejelentések', head: '📢  Bejelentés' }, hirek: { nev: 'Hírek', head: '📰  Hírek' },
+  utasitasok: { nev: 'Utasítások', head: '📋  Utasítás' }, toborzas: { nev: 'Toborzás', head: '📣  Toborzás' }, oktatas: { nev: 'Oktatás', head: '🎓  Oktatás' },
+  szolgalat: { nev: 'Szolgálat', head: '🦺  Szolgálat' }, szolgalati: { nev: 'Szolgálati napló', head: '📓  Szolgálat' }, radio: { nev: 'Rádió', head: '📻  Rádió' },
+  projektek: { nev: 'Projektek', head: '📁  Projektek' }, feladatok: { nev: 'Feladatok', head: '🛠️  Feladatok' }, palyazatok: { nev: 'Pályázatok', head: '💡  Pályázatok' },
+  eredmenyek: { nev: 'Eredmények', head: '🏆  Eredmények' }, tankolas: { nev: 'Tankolás', head: '⛽  Tankolás' }, jelentes: { nev: 'Jelentések', head: '📊  Jelentés' },
+  muszaki: { nev: 'Műszaki', head: '🔧  Műszaki' }, log: { nev: 'Vezetőségi napló', head: '🗒️  Napló' },
+};
+
+function dcCsatornak(env) {
+  const map = webhooks(env);
+  const keys = [...new Set([...Object.keys(DC_CSATORNAK), ...Object.keys(map)])].filter(k => map[k]);
+  return keys.map(k => ({ key: k, nev: DC_CSATORNAK[k]?.nev || k, head: DC_CSATORNAK[k]?.head || '📌  ' + k }));
+}
+
+function dcEmbed(env, m, user) {
+  const o = parseOpts(m.opts);
+  const fields = [];
+  if (o.location) fields.push({ name: '📍 Helyszín', value: o.location, inline: true });
+  if (o.fields) fields.push(...o.fields);
+  const e = {
+    author: { name: o.authorText || DC_CSATORNAK[m.csatorna]?.head || '📌  Mezőkovácsházi Mérnökség', icon_url: logoUrl(env) },
+    title: clip(m.title, 256) || undefined,
+    description: m.body && !o.hideBody ? clip(m.body, 4000) : undefined,
+    color: o.color ?? 0xef7a14,
+    fields: fields.slice(0, 25),
+    footer: o.hideAuthor ? brandFooter(env) : brandFooter(env, m.created_by_name || user?.username || ''),
+  };
+  if (!o.hideTime) e.timestamp = new Date(m.created_at || Date.now()).toISOString();
+  const img = imageFor(env, o, null, m.file_name);
+  if (img) e.image = img;
+  return e;
+}
+const dcGombok = m => { const o = parseOpts(m.opts); return o.button ? [{ label: o.button.label, url: o.button.url }] : []; };
+
+async function handleDcUzenetek(req, env) {
+  await requireStaff(req, env);
+  const rows = await all(env, 'SELECT * FROM dc_uzenetek ORDER BY created_at DESC LIMIT 100');
+  return { csatornak: dcCsatornak(env), rows: rows.map(r => ({ ...r, opts: parseOpts(r.opts), discord_key: undefined, message_id: undefined, discord: !!r.message_id })) };
+}
+
+async function handleDcUzenetKuld(req, env, ctx) {
+  const user = await requireStaff(req, env);
+  const b = await readBody(req);
+  const rawOpts = typeof b.opts === 'string' ? jsonOr(b.opts, {}) : (b.opts || {});
+  const m = { id: uuid(), csatorna: String(b.csatorna || ''), title: clip(String(b.title || '').trim(), 250), body: clip(String(b.body || '').trim(), 4000), opts: JSON.stringify(cleanOpts(rawOpts)), created_by: user.id, created_by_name: user.username, created_at: Date.now() };
+  if (!dcCsatornak(env).some(c => c.key === m.csatorna)) fail(400, 'Ehhez a csatornához nincs beállítva webhook.');
+  if (!m.title && !m.body) fail(400, 'Adj meg címet vagy szöveget.');
+  const o = parseOpts(m.opts);
+  let kep = await readKep(b.file);
+  if (kep && o.image && !['default', 'upload'].includes(o.image)) kep = null;
+  if (kep) m.file_name = kep.name;
+  const sent = await whSend(env, m.csatorna, dcEmbed(env, m, user), kep, dcGombok(m), o.ping);
+  if (!sent) fail(502, 'A Discord nem fogadta az üzenetet. Ellenőrizd a csatorna webhookját.');
+  await run(env, 'INSERT INTO dc_uzenetek (id, csatorna, discord_key, message_id, title, body, opts, file_name, created_by, created_by_name, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11)',
+    m.id, m.csatorna, sent.key, sent.messageId, m.title, m.body, m.opts, m.file_name || null, m.created_by, m.created_by_name, m.created_at);
+  logToDiscord(ctx, env, '📣 Discord-üzenet', `**${user.username}** üzenetet küldött a(z) **${DC_CSATORNAK[m.csatorna]?.nev || m.csatorna}** csatornába: ${m.title || clip(m.body, 80)}`);
+  return { ok: true, id: m.id };
+}
+
+async function handleDcUzenetModosit(req, env) {
+  const user = await requireStaff(req, env);
+  const b = await req.json();
+  const cur = await one(env, 'SELECT * FROM dc_uzenetek WHERE id=?1', b.id || '');
+  if (!cur) fail(404, 'Nincs ilyen üzenet.');
+  if (b.torol) {
+    await whDelete(env, cur.discord_key, cur.message_id);
+    await run(env, 'DELETE FROM dc_uzenetek WHERE id=?1', cur.id);
+    return { ok: true };
+  }
+  const m = { ...cur, title: clip(String(b.title ?? cur.title).trim(), 250), body: clip(String(b.body ?? cur.body).trim(), 4000), opts: b.opts !== undefined ? JSON.stringify(cleanOpts(b.opts)) : cur.opts, updated_at: Date.now() };
+  if (!m.title && !m.body) fail(400, 'Adj meg címet vagy szöveget.');
+  await run(env, 'UPDATE dc_uzenetek SET title=?2, body=?3, opts=?4, updated_at=?5 WHERE id=?1', m.id, m.title, m.body, m.opts, m.updated_at);
+  await whEdit(env, cur.discord_key, cur.message_id, dcEmbed(env, m, user), { buttons: dcGombok(m) });
+  return { ok: true };
+}
+
 
 const ROUTES = {
   'GET /': () => ({ ok: true, name: 'MK API', version: 3 }),
@@ -3769,6 +3852,9 @@ const ROUTES = {
   'POST /discord/sync-all': handleDiscordSyncAll,
   'POST /discord/register-commands': handleRegisterCommands,
   'POST /interactions': handleInteraction,
+  'GET /dcuzenet': handleDcUzenetek,
+  'POST /dcuzenet': handleDcUzenetKuld,
+  'POST /dcuzenet/modosit': handleDcUzenetModosit,
   'GET /kep': handleKep,
   'GET /szolgalat': handleSzolgalat,
   'POST /szolgalat/be': handleSzolgalatBe,
