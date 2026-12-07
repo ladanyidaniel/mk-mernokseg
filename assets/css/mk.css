@@ -320,3 +320,51 @@ table.sheet td .cell.nowrap { white-space: nowrap; }
 table.sheet td .qual-btn { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; text-align: left; border: 0; background: transparent; padding: 7px 12px; min-height: 40px; width: 100%; min-width: 160px; color: inherit; cursor: pointer; font: inherit; }
 table.sheet td .qual-btn:hover, table.sheet td .qual-btn:focus-visible { background: var(--input); outline: 0; box-shadow: inset 0 0 0 2px var(--tabla); }
 .cards > .panel.wide { grid-column: 1 / -1; }
+
+/* ── Bérszámfejtés ───────────────────────────────────────────── */
+.callout.warn { background: color-mix(in srgb, var(--sarga) 14%, transparent); border-color: color-mix(in srgb, var(--sarga) 45%, transparent); display: block; margin-bottom: 14px; }
+.warn { color: var(--sarga); }
+[data-theme="light"] .warn { color: #8a6400; }
+.ber-period .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ber-period { margin-bottom: 16px; }
+.ber-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: -8px 0 18px; }
+.ber-top > div { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--beton-3); }
+.ber-top .medal { font-size: 1.6rem; }
+.ber-top b { display: block; }
+.ber-top small { display: block; color: var(--aszfalt-2); }
+.ber-top > div > b, .ber-top > div > small { grid-column: 2; }
+.ber-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; background: none; border: 0; color: inherit; font: inherit; text-align: left; padding: 10px 12px; cursor: pointer; width: 100%; }
+.ber-name small { flex-basis: 100%; padding-left: 18px; color: var(--aszfalt-2); font-size: .82rem; }
+.ber-name .caret { width: 12px; color: var(--aszfalt-2); }
+.ber-name:hover b, .ber-name:focus-visible b { text-decoration: underline; }
+.ber-chips { flex-wrap: wrap; gap: 4px; }
+.ber-row.paid td { background: color-mix(in srgb, var(--zold) 7%, transparent); }
+.ber-detail > td { background: var(--surface-hi, rgba(255,255,255,.03)); padding: 6px 16px 14px !important; }
+.ber-break { max-width: 720px; }
+.ber-lines { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.ber-lines td { padding: 5px 8px; border-bottom: 1px solid var(--beton-3); font-size: .92rem; }
+.ber-lines td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ber-lines tr.sep td { font-size: .78rem; color: var(--aszfalt-2); font-weight: 800; padding-top: 12px; border-bottom: 0; }
+.ber-lines tr.total td { font-weight: 800; font-size: 1.02rem; border-bottom: 0; border-top: 2px solid var(--aszfalt-2); }
+.ber-lines tr.muted td { color: var(--aszfalt-2); }
+.ber-break details { margin: 6px 0; font-size: .9rem; }
+.ber-break summary { cursor: pointer; color: var(--link); }
+.ber-det { margin: 6px 0 0; padding-left: 18px; color: var(--aszfalt-2); }
+.ber-det li { margin: 2px 0; }
+.ber-save { margin-top: 16px; display: grid; gap: 10px; }
+.ber-save .form-actions { justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ber-jhead { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
+.ber-jhead h3 { margin: 0 0 4px; display: flex; gap: 10px; align-items: center; }
+.ber-jhead p { margin: 0; }
+.prog { display: inline-block; width: 90px; height: 8px; border-radius: 99px; background: var(--beton-3); overflow: hidden; vertical-align: middle; }
+.prog span { display: block; height: 100%; background: var(--zold); }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td, tr.clickable:focus-visible td { background: var(--surface-hi, rgba(255,255,255,.04)); outline: 0; }
+.paycheck { display: grid; place-items: center; padding: 10px; cursor: pointer; }
+.paycheck input { width: 20px; height: 20px; accent-color: var(--zold); cursor: pointer; }
+.ber-rules .unit { display: block; padding: 0 10px 6px; text-align: right; }
+.ber-rules td { vertical-align: top; }
+.ber-now .big { font-size: 2.4rem; font-weight: 800; color: var(--kozut); margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+.ber-rulelist { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 6px; }
+.ber-table .cell-in::placeholder { opacity: .55; }
+.ber-table input.cell-in { min-width: 110px; }
