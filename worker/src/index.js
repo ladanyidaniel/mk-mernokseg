@@ -344,6 +344,7 @@ async function initDB(env) {
     `CREATE TABLE IF NOT EXISTS ber_tetelek (id TEXT PRIMARY KEY, futas_id TEXT, discord_id TEXT, nev TEXT, beosztas TEXT, alap INTEGER, potlek INTEGER, bonusz INTEGER, korrekcio INTEGER DEFAULT 0, korrekcio_ok TEXT, osszeg INTEGER, reszletek TEXT, kifizetve INTEGER DEFAULT 0, kifizetve_at INTEGER, kifizetve_by TEXT, ertesitve INTEGER DEFAULT 0)`,
     `CREATE INDEX IF NOT EXISTS idx_bert_futas ON ber_tetelek(futas_id)`,
     `CREATE INDEX IF NOT EXISTS idx_bert_user ON ber_tetelek(discord_id)`,
+    `CREATE TABLE IF NOT EXISTS kassza (id TEXT PRIMARY KEY, tipus TEXT, osszeg INTEGER, leiras TEXT, letrehozta TEXT, letrehozta_nev TEXT, ido INTEGER)`,
     `CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, number TEXT, title TEXT, data TEXT, created_by TEXT, created_by_name TEXT, created_at INTEGER, updated_at INTEGER, updated_by TEXT, deleted INTEGER DEFAULT 0, discord_message_id TEXT)`,
   ];
   await env.DB.batch(stmts.map(s => env.DB.prepare(s)));
@@ -359,6 +360,8 @@ async function initDB(env) {
     'ALTER TABLE events ADD COLUMN opts TEXT',
     'ALTER TABLE roster ADD COLUMN position_role TEXT',
     'ALTER TABLE roster ADD COLUMN quals TEXT',
+    'ALTER TABLE ber_tetelek ADD COLUMN ado INTEGER DEFAULT 0',
+    'ALTER TABLE ber_tetelek ADD COLUMN netto INTEGER',
   ]) { try { await env.DB.prepare(sql).run(); } catch {} }
   dbReady = true;
 }
@@ -1363,7 +1366,8 @@ const DEFAULT_SETTINGS = {
   radio_msg_id: '',
   roster_columns: '[]',
   terv_katalogus: '',
-  ber: '',             // bérszámfejtés beállításai (JSON), üres = alapértelmezés   // forgalomtechnikai tervező: {"tiltott":[...], "sebessegek":[...]} – üres = alapértelmezés
+  ber: '',             // bérszámfejtés beállításai (JSON), üres = alapértelmezés
+  ceg: '',             // cégadatok (JSON): név, adószám, adózási forma, cím, alapítás   // forgalomtechnikai tervező: {"tiltott":[...], "sebessegek":[...]} – üres = alapértelmezés
   position_roles: '', // üres = automatikus felismerés a rang-elválasztók alapján
   qual_roles: '',
   roles_cache: '[]',
@@ -2352,11 +2356,80 @@ function periodDefault(cfg, ref = Date.now()) {
   return { from, to: addDays(from, cfg.idoszak === 'ket_het' ? 13 : 6) };
 }
 
+// ── Cégadatok és cégkassza ──────────────────────────────────────────
+const CEG_ALAP = { nev: 'Mezőkovácsházi Mérnökség', adoszam: '', adozasi_forma: 'MENTES', ado_szazalek: 0, cim: '', alapitva: '' };
+function cegAdat(s) {
+  let c = {};
+  try { c = JSON.parse(s.ceg || '{}') || {}; } catch {}
+  const o = { ...CEG_ALAP, ...c };
+  if (o.adozasi_forma === 'MENTES') o.ado_szazalek = 0;
+  return o;
+}
+const adoOf = (ceg, osszeg) => Math.round(Math.max(0, osszeg) * (ceg.ado_szazalek || 0) / 100);
+
+async function kasszaAllapot(env) {
+  const k = await one(env, `SELECT COALESCE(SUM(osszeg), 0) AS egyenleg, COALESCE(SUM(CASE WHEN osszeg > 0 AND tipus = 'bevetel' THEN osszeg END), 0) AS bevetel,
+    COALESCE(SUM(CASE WHEN osszeg < 0 THEN -osszeg END), 0) AS kiadas, COALESCE(SUM(CASE WHEN tipus = 'toke' THEN osszeg END), 0) AS toke FROM kassza`);
+  const b = await one(env, `SELECT COALESCE(SUM(osszeg), 0) AS ber, MAX(kifizetve_at) AS utolso, COUNT(*) AS db FROM ber_tetelek WHERE kifizetve = 1`);
+  return { egyenleg: k.egyenleg - b.ber, bevetel: k.bevetel, egyeb_kiadas: k.kiadas, toke: k.toke, berre_kifizetve: b.ber, utolso_berfizetes: b.utolso || null, berfizetesek: b.db };
+}
+
+async function handleCeg(req, env) {
+  await requireStaff(req, env);
+  const ceg = cegAdat(await getSettings(env));
+  const allapot = await kasszaAllapot(env);
+  const { results: tetelek } = await env.DB.prepare('SELECT * FROM kassza ORDER BY ido DESC LIMIT 200').all();
+  const { results: berek } = await env.DB.prepare(`SELECT f.id, f.szam, f.datum_tol, f.datum_ig, MAX(t.kifizetve_at) AS ido, SUM(t.osszeg) AS osszeg, COUNT(*) AS db
+    FROM ber_tetelek t JOIN ber_futasok f ON f.id = t.futas_id WHERE t.kifizetve = 1 GROUP BY f.id ORDER BY ido DESC LIMIT 100`).all();
+  return { ceg, ...allapot, tetelek, berek };
+}
+
+async function handleCegSet(req, env) {
+  const user = await requireUser(req, env);
+  if (!user.isAdmin) fail(403, 'A cégadatokat csak admin módosíthatja.');
+  const b = await req.json();
+  const ceg = {
+    nev: clip(String(b.nev || '').trim(), 80) || CEG_ALAP.nev,
+    adoszam: clip(String(b.adoszam || '').trim(), 30),
+    adozasi_forma: b.adozasi_forma === 'ADOZO' ? 'ADOZO' : 'MENTES',
+    ado_szazalek: Math.min(100, Math.max(0, Math.round(Number(b.ado_szazalek) * 10) / 10 || 0)),
+    cim: clip(String(b.cim || '').trim(), 120),
+    alapitva: ymdOk(b.alapitva) ? b.alapitva : '',
+  };
+  if (ceg.adozasi_forma === 'MENTES') ceg.ado_szazalek = 0;
+  await setSettings(env, { ceg: JSON.stringify(ceg) });
+  return { ok: true, ceg };
+}
+
+async function handleKasszaAdd(req, env) {
+  const user = await requireUser(req, env);
+  if (!user.isAdmin) fail(403, 'A kasszába csak admin könyvelhet.');
+  const b = await req.json();
+  const tipus = ['bevetel', 'kiadas', 'toke', 'korrekcio'].includes(b.tipus) ? b.tipus : fail(400, 'Ismeretlen tétel típus.');
+  let osszeg = Math.round(Number(b.osszeg));
+  if (!Number.isFinite(osszeg) || !osszeg || Math.abs(osszeg) > 1e11) fail(400, 'Adj meg egy összeget.');
+  if (tipus === 'kiadas') osszeg = -Math.abs(osszeg);
+  if (tipus === 'bevetel' || tipus === 'toke') osszeg = Math.abs(osszeg);
+  const leiras = clip(String(b.leiras || '').trim(), 200);
+  if (!leiras) fail(400, 'Írd le, miből van a tétel.');
+  const nev = (await one(env, 'SELECT rp_name FROM roster WHERE discord_id = ?1', user.id))?.rp_name || user.username;
+  await run(env, 'INSERT INTO kassza (id, tipus, osszeg, leiras, letrehozta, letrehozta_nev, ido) VALUES (?1,?2,?3,?4,?5,?6,?7)', crypto.randomUUID(), tipus, osszeg, leiras, user.id, nev, Date.now());
+  return { ok: true, ...(await kasszaAllapot(env)) };
+}
+
+async function handleKasszaDelete(req, env) {
+  const user = await requireUser(req, env);
+  if (!user.isAdmin) fail(403, 'Csak admin törölhet.');
+  const { id } = await req.json();
+  await run(env, 'DELETE FROM kassza WHERE id = ?1', id);
+  return { ok: true, ...(await kasszaAllapot(env)) };
+}
+
 async function handleBerBeallitas(req, env) {
   await requireStaff(req, env);
   const s = await getSettings(env);
   const g = roleGroups(s);
-  return { cfg: berCfg(s), forrasok: BER_FORRASOK, kinds: Object.fromEntries(Object.entries(KINDS).filter(([, d]) => d.group !== 'feed' && d.group !== 'archiv').map(([k, d]) => [k, { label: d.label, status: !!d.status }])), positionRoles: g.positionRoles, alap_idoszak: periodDefault(berCfg(s)) };
+  return { ceg: cegAdat(s), kassza: await kasszaAllapot(env), cfg: berCfg(s), forrasok: BER_FORRASOK, kinds: Object.fromEntries(Object.entries(KINDS).filter(([, d]) => d.group !== 'feed' && d.group !== 'archiv').map(([k, d]) => [k, { label: d.label, status: !!d.status }])), positionRoles: g.positionRoles, alap_idoszak: periodDefault(berCfg(s)) };
 }
 
 async function handleBerBeallitasSet(req, env) {
@@ -2384,6 +2457,8 @@ async function handleBerElonezet(req, env) {
   const { from, to } = readPeriod(new URL(req.url));
   const cfg = berCfg(await getSettings(env));
   const r = await berSzamitas(env, cfg, from, to);
+  const ceg = cegAdat(await getSettings(env));
+  for (const x of r.sorok) { x.ado = adoOf(ceg, x.osszeg); x.netto = x.osszeg - x.ado; }
   r.atfedes = await berAtfedes(env, from, to);
   return r;
 }
@@ -2394,7 +2469,8 @@ async function handleBerFutasCreate(req, env) {
   if (!ymdOk(b.from) || !ymdOk(b.to) || b.to < b.from) fail(400, 'Érvénytelen időszak.');
   const atf = await berAtfedes(env, b.from, b.to);
   if (atf.length && !b.force) fail(409, `Erre az időszakra már van bérjegyzék: ${atf.map(x => x.szam).join(', ')}. Ha mégis rögzíted, jelöld be a „Mégis rögzítem” lehetőséget.`);
-  const cfg = berCfg(await getSettings(env));
+  const sett = await getSettings(env);
+  const cfg = berCfg(sett), ceg = cegAdat(sett);
   const calc = await berSzamitas(env, cfg, b.from, b.to);
   const kor = b.korrekciok || {};
   const sorok = calc.sorok.filter(r => r.osszeg > 0 || Number(kor[r.discord_id]?.osszeg));
@@ -2410,14 +2486,14 @@ async function handleBerFutasCreate(req, env) {
     const k = Math.round(Number(kor[r.discord_id]?.osszeg) || 0);
     const ok = clip(String(kor[r.discord_id]?.ok || '').trim(), 200);
     if (k && !ok) fail(400, `${r.nev}: a korrekcióhoz indoklás kell.`);
-    const osszeg = Math.max(0, r.osszeg + k);
+    const osszeg = Math.max(0, r.osszeg + k), ado = adoOf(ceg, osszeg);
     total += osszeg;
-    stmts.push(env.DB.prepare(`INSERT INTO ber_tetelek (id, futas_id, discord_id, nev, beosztas, alap, potlek, bonusz, korrekcio, korrekcio_ok, osszeg, reszletek) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)`)
-      .bind(crypto.randomUUID(), id, r.discord_id, r.nev, r.beosztas, r.alap, r.potlek, r.bonusz, k, ok || null, osszeg,
+    stmts.push(env.DB.prepare(`INSERT INTO ber_tetelek (id, futas_id, discord_id, nev, beosztas, alap, potlek, bonusz, korrekcio, korrekcio_ok, osszeg, ado, netto, reszletek) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)`)
+      .bind(crypto.randomUUID(), id, r.discord_id, r.nev, r.beosztas, r.alap, r.potlek, r.bonusz, k, ok || null, osszeg, ado, osszeg - ado,
         JSON.stringify({ tetelek: r.tetelek.map(t => ({ ...t, reszletek: t.reszletek.slice(0, 30) })), orak: r.orak, potlek_szazalek: r.potlek_szazalek, figyelmeztetes: r.figyelmeztetes })));
   }
   stmts.unshift(env.DB.prepare(`INSERT INTO ber_futasok (id, szam, datum_tol, datum_ig, allapot, osszesen, letszam, megjegyzes, beallitas, letrehozta, letrehozta_nev, letrehozva) VALUES (?1,?2,?3,?4,'nyitott',?5,?6,?7,?8,?9,?10,?11)`)
-    .bind(id, szam, b.from, b.to, total, sorok.length, clip(String(b.megjegyzes || ''), 500) || null, JSON.stringify(cfg), user.id, nev, now));
+    .bind(id, szam, b.from, b.to, total, sorok.length, clip(String(b.megjegyzes || ''), 500) || null, JSON.stringify({ ...cfg, ceg }), user.id, nev, now));
   await env.DB.batch(stmts);
   return { ok: true, id, szam };
 }
@@ -2447,7 +2523,9 @@ async function handleBerFutas(req, env) {
   if (!f) fail(404, 'Nincs ilyen bérjegyzék.');
   const { results } = await env.DB.prepare('SELECT * FROM ber_tetelek WHERE futas_id = ?1 ORDER BY osszeg DESC, nev').bind(id).all();
   const { beallitas, ...meta } = f;
-  return { ...meta, tetelek: results.map(tetelRow) };
+  let ceg = null;
+  try { ceg = JSON.parse(beallitas || '{}').ceg || null; } catch {}
+  return { ...meta, ceg: ceg || cegAdat(await getSettings(env)), kassza: await kasszaAllapot(env), tetelek: results.map(tetelRow) };
 }
 
 async function handleBerKifizet(req, env) {
@@ -2461,7 +2539,8 @@ async function handleBerKifizet(req, env) {
   const on = !!b.kifizetve, now = Date.now();
   await env.DB.batch(ids.map(tid => env.DB.prepare(`UPDATE ber_tetelek SET kifizetve = ?3, kifizetve_at = ?4, kifizetve_by = ?5 WHERE id = ?1 AND futas_id = ?2`)
     .bind(tid, f.id, on ? 1 : 0, on ? now : null, on ? nev : null)));
-  return { ok: true, ...(await futasOsszegzes(env, f.id)) };
+  const kassza = await kasszaAllapot(env);
+  return { ok: true, ...(await futasOsszegzes(env, f.id)), egyenleg: kassza.egyenleg };
 }
 
 async function handleBerKorrekcio(req, env) {
@@ -2473,7 +2552,10 @@ async function handleBerKorrekcio(req, env) {
   const k = Math.round(Number(b.korrekcio) || 0), ok = clip(String(b.ok || '').trim(), 200);
   if (k && !ok) fail(400, 'A korrekcióhoz indoklás kell.');
   const osszeg = Math.max(0, t.alap + t.potlek + t.bonusz + k);
-  await run(env, 'UPDATE ber_tetelek SET korrekcio = ?2, korrekcio_ok = ?3, osszeg = ?4 WHERE id = ?1', t.id, k, k ? ok : null, osszeg);
+  let cegF = CEG_ALAP;
+  try { cegF = JSON.parse((await one(env, 'SELECT beallitas FROM ber_futasok WHERE id = ?1', t.futas_id))?.beallitas || '{}').ceg || CEG_ALAP; } catch {}
+  const ado = adoOf(cegF, osszeg);
+  await run(env, 'UPDATE ber_tetelek SET korrekcio = ?2, korrekcio_ok = ?3, osszeg = ?4, ado = ?5, netto = ?6 WHERE id = ?1', t.id, k, k ? ok : null, osszeg, ado, osszeg - ado);
   return { ok: true, osszeg, ...(await futasOsszegzes(env, t.futas_id)) };
 }
 
@@ -2497,6 +2579,8 @@ async function handleBerErtesit(req, env) {
   if (!f) fail(404, 'Nincs ilyen bérjegyzék.');
   if (!botReady(env)) fail(400, 'A Discord bot nincs beállítva, ezért nem tudok privát üzenetet küldeni.');
   const { results } = await env.DB.prepare('SELECT * FROM ber_tetelek WHERE futas_id = ?1 AND kifizetve = 1 AND ertesitve = 0').bind(futas_id).all();
+  let cegF = CEG_ALAP;
+  try { cegF = JSON.parse(f.beallitas || '{}').ceg || cegAdat(await getSettings(env)); } catch {}
   let sent = 0, failed = [];
   for (const t0 of results) {
     const t = tetelRow(t0);
@@ -2505,10 +2589,11 @@ async function handleBerErtesit(req, env) {
     const lines = (t.reszletek.tetelek || []).filter(x => x.osszeg).map(x => `• ${x.nev}: ${x.mennyiseg} ${x.egyseg} × ${ft(x.egysegar)} = **${ft(x.osszeg)}**`);
     if (t.potlek) lines.push(`• Beosztási pótlék (${t.reszletek.potlek_szazalek}%): **${ft(t.potlek)}**`);
     if (t.korrekcio) lines.push(`• Korrekció (${t.korrekcio_ok}): **${t.korrekcio > 0 ? '+' : ''}${ft(t.korrekcio)}**`);
+    if (t.ado) lines.push(`• Levont adó: **−${ft(t.ado)}**`);
     const msg = await botTry(env, 'POST', `/channels/${dm.data.id}/messages`, { embeds: [{
       title: `💰 Fizetés kifizetve – ${f.szam}`,
-      description: `Időszak: **${f.datum_tol.replace(/-/g, '.')}. – ${f.datum_ig.replace(/-/g, '.')}.**\n\n${lines.join('\n')}\n\n**Összesen: ${ft(t.osszeg)}**`,
-      color: 0x22c55e, footer: { text: 'Mezőkovácsházi Mérnökség · a részleteket a weboldalon, a Fizetésem oldalon látod' }, timestamp: new Date().toISOString(),
+      description: `Időszak: **${f.datum_tol.replace(/-/g, '.')}. – ${f.datum_ig.replace(/-/g, '.')}.**\n\n${lines.join('\n')}\n\n**Kifizetve: ${ft(t.netto ?? t.osszeg)}**`,
+      color: 0x22c55e, footer: { text: `${cegF.nev}${cegF.adoszam ? ' · adószám: ' + cegF.adoszam : ''} · a részleteket a weboldalon, a Fizetésem oldalon látod` }, timestamp: new Date().toISOString(),
     }] });
     if (!msg.ok) { failed.push(t.nev); continue; }
     sent++;
@@ -2523,11 +2608,14 @@ async function handleBerSajat(req, env) {
   const { results } = await env.DB.prepare(`SELECT t.*, f.szam, f.datum_tol, f.datum_ig FROM ber_tetelek t JOIN ber_futasok f ON f.id = t.futas_id WHERE t.discord_id = ?1 ORDER BY f.datum_tol DESC LIMIT 60`).bind(user.id).all();
   const per = periodDefault(cfg);
   const becsles = (await berSzamitas(env, cfg, per.from, per.to, user.id)).sorok[0] || null;
+  const ceg = cegAdat(await getSettings(env));
+  if (becsles) { becsles.ado = adoOf(ceg, becsles.osszeg); becsles.netto = becsles.osszeg - becsles.ado; }
   return {
+    ceg: { nev: ceg.nev, adoszam: ceg.adoszam, adozasi_forma: ceg.adozasi_forma, ado_szazalek: ceg.ado_szazalek },
     idoszak: per, becsles,
     szabalyok: cfg.szabalyok.filter(r => r.aktiv).map(r => ({ nev: r.nev, tipus: r.tipus, ertek: r.ertek, egyseg: BER_FORRASOK[r.forras].egyseg, max: r.max, kuszob: r.kuszob })),
     alapfizetes: cfg.alapfizetes,
-    jegyzekek: results.map(t => { const r = tetelRow(t); return { szam: t.szam, datum_tol: t.datum_tol, datum_ig: t.datum_ig, osszeg: t.osszeg, alap: t.alap, potlek: t.potlek, bonusz: t.bonusz, korrekcio: t.korrekcio, korrekcio_ok: t.korrekcio_ok, kifizetve: !!t.kifizetve, kifizetve_at: t.kifizetve_at, tetelek: (r.reszletek.tetelek || []).map(x => ({ ...x, reszletek: undefined })) }; }),
+    jegyzekek: results.map(t => { const r = tetelRow(t); return { szam: t.szam, datum_tol: t.datum_tol, datum_ig: t.datum_ig, osszeg: t.osszeg, ado: t.ado || 0, netto: t.netto ?? t.osszeg, alap: t.alap, potlek: t.potlek, bonusz: t.bonusz, korrekcio: t.korrekcio, korrekcio_ok: t.korrekcio_ok, kifizetve: !!t.kifizetve, kifizetve_at: t.kifizetve_at, tetelek: (r.reszletek.tetelek || []).map(x => ({ ...x, reszletek: undefined })) }; }),
   };
 }
 
@@ -2588,6 +2676,10 @@ const ROUTES = {
   'GET /raktar': handleRaktar,
   'GET /tervek': handleTervList,
   'GET /ber/beallitas': handleBerBeallitas,
+  'GET /ceg': handleCeg,
+  'POST /ceg': handleCegSet,
+  'POST /kassza': handleKasszaAdd,
+  'POST /kassza/torles': handleKasszaDelete,
   'POST /ber/beallitas': handleBerBeallitasSet,
   'GET /ber/elonezet': handleBerElonezet,
   'POST /ber/futas': handleBerFutasCreate,
