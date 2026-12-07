@@ -366,6 +366,9 @@ async function initDB(env) {
   // Régi adatbázisok kiegészítése (ha már létezik az oszlop, hibát dob – azt elnyeljük)
   for (const sql of [
     'ALTER TABLE users ADD COLUMN is_supervisor INTEGER DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN roblox_id TEXT',
+    'ALTER TABLE users ADD COLUMN roblox_username TEXT',
+    'ALTER TABLE users ADD COLUMN email TEXT',
     'ALTER TABLE users ADD COLUMN is_worker INTEGER DEFAULT 0',
     'ALTER TABLE users ADD COLUMN avatar TEXT',
     'ALTER TABLE users ADD COLUMN last_login INTEGER',
