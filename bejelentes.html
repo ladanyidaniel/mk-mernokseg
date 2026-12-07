@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hibabejelentés – Mezőkovácsházi Mérnökség</title>
+  <meta name="description" content="Kátyú, hiányzó tábla, nem működő lámpa? Jelezd nekünk a térképen, és kiküldjük a kollégákat.">
+  <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/mk.css?v=11">
+  <script src="assets/js/mk.js?v=8"></script>
+  <script src="assets/js/terkep.js?v=1"></script>
+  <style>
+    .page { padding: 28px 0 60px; }
+    .bgrid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); gap: 22px; align-items: start; }
+    #map { height: 520px; }
+    .kat { display: flex; flex-wrap: wrap; gap: 8px; }
+    .kat label { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--beton-3); border-radius: 999px; padding: 6px 12px; cursor: pointer; font-weight: 600; font-size: .9rem; background: var(--beton-2); }
+    .kat input { position: absolute; opacity: 0; pointer-events: none; }
+    .kat label:has(input:checked) { background: var(--kozut); border-color: var(--kozut); color: #111; }
+    .kat label:has(input:focus-visible) { outline: 2px solid var(--link); }
+    .hp { position: absolute; left: -9999px; }
+    .done { text-align: center; padding: 28px 16px; }
+    .done .szam { font: 800 1.8rem/1.2 var(--font); color: var(--kozut); margin: 6px 0 10px; letter-spacing: .03em; }
+    .pickinfo { font-size: .9rem; color: var(--aszfalt-2); margin: 8px 0 0; }
+    @media (max-width: 900px) { .bgrid { grid-template-columns: 1fr; } #map { height: 50vh; } }
+  </style>
+</head>
+<body data-page="bejelentes">
+<header id="topbar"></header>
+<main class="page">
+  <div class="wrap">
+    <h1 style="margin:0">📮 Hibát látsz az úton?</h1>
+    <p class="muted" style="max-width:62ch;margin:6px 0 22px">Kattints a térképen oda, ahol a hiba van, írd le, mit láttál, és ha tudsz, csatolj egy képet. A bejelentésed azonnal a mérnökség elé kerül. A kapott számmal később megnézheted, hol tart.</p>
+    <div class="bgrid">
+      <div>
+        <div id="map"></div>
+        <p class="pickinfo" id="pickinfo">Kattints a térképre a hely megjelöléséhez.</p>
+      </div>
+      <div>
+        <section class="panel" id="formPanel">
+          <form class="form" id="f">
+            <div class="field"><span class="lbl">Mi a gond? <span class="req">*</span></span><div class="kat" id="kat"></div></div>
+            <div class="field"><label for="leiras">Leírás <span class="req">*</span></label><textarea id="leiras" name="leiras" rows="4" required minlength="10" maxlength="2000" placeholder="pl. Nagy kátyú a buszmegálló előtt, autóval kerülgetik."></textarea></div>
+            <div class="field"><label for="helyszin">Cím vagy tájékozódási pont</label><input id="helyszin" name="helyszin" maxlength="200" placeholder="pl. Fő utca 12. előtt"></div>
+            <label class="file-drop"><input type="file" name="file" accept="image/*" hidden><span class="ic">📷</span><span class="fname muted">Fénykép csatolása (nem kötelező, max. 8 MB)</span></label>
+            <div class="row">
+              <div class="field"><label for="nev">Neved (nem kötelező)</label><input id="nev" name="nev" maxlength="80"></div>
+              <div class="field"><label for="el">Elérhetőség (nem kötelező)</label><input id="el" name="elerhetoseg" maxlength="120" placeholder="Discord név vagy játékbeli név"></div>
+            </div>
+            <input class="hp" name="weboldal" tabindex="-1" autocomplete="off" aria-hidden="true">
+            <div class="form-actions"><button class="btn">Bejelentés küldése</button></div>
+          </form>
+        </section>
+        <section class="panel">
+          <h3>Hol tart a bejelentésem?</h3>
+          <form class="form" id="sf" style="grid-template-columns:1fr auto;display:grid;gap:8px;align-items:end">
+            <div class="field"><label for="szam">Bejelentés száma</label><input id="szam" required placeholder="MK-LB-2026-001"></div>
+            <button class="btn ghost">Lekérdezés</button>
+          </form>
+          <div id="sres" style="margin-top:12px"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+<footer id="footer"></footer>
+<script>
+(async () => {
+  const { api, esc, fmt, toast } = MK;
+  let pick = null;
+  const mapEl = document.getElementById('map');
+  const map = await MKTerkep.create(mapEl, {
+    onView: paint,
+    onClick: w => { pick = w; paint(); document.getElementById('pickinfo').textContent = '📍 Hely megjelölve. Ha pontosítanád, kattints máshova.'; },
+  });
+  mapEl.classList.add('pick');
+  function paint() { map.layer.innerHTML = pick ? MKTerkep.pin(pick, map.px, '#ee7203') : ''; }
+  try {
+    const m = await api('/lakossagi/meta');
+    document.getElementById('kat').innerHTML = m.kategoriak.map((k, i) => `<label><input type="radio" name="kategoria" value="${esc(k)}" ${i === 0 ? 'required' : ''}>${esc(k)}</label>`).join('');
+  } catch (err) { document.getElementById('kat').innerHTML = `<span class="muted">${esc(err.message)}</span>`; }
+
+  const f = document.getElementById('f'), fileIn = f.querySelector('input[type=file]');
+  fileIn.onchange = () => {
+    const fl = fileIn.files[0];
+    if (fl && fl.size > 8 * 1024 * 1024) { toast('A kép legfeljebb 8 MB lehet.', 'err'); fileIn.value = ''; }
+    f.querySelector('.fname').textContent = fileIn.files[0]?.name || 'Fénykép csatolása (nem kötelező, max. 8 MB)';
+  };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    if (!pick && !f.helyszin.value.trim()) return toast('Jelöld meg a helyet a térképen, vagy írd be a címet.', 'warn');
+    const fd = new FormData(f);
+    if (pick) { fd.set('x', pick[0].toFixed(1)); fd.set('z', pick[1].toFixed(1)); }
+    if (!fileIn.files[0]) fd.delete('file');
+    const btn = f.querySelector('.btn'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Küldés…';
+    try {
+      const r = await api('/lakossagi/uj', { method: 'POST', form: fd });
+      document.getElementById('formPanel').innerHTML = `<div class="done"><div style="font-size:2.4rem">✅</div><b>Köszönjük, megkaptuk!</b><div class="szam">${esc(r.szam)}</div><p class="muted">Ezzel a számmal lent bármikor megnézheted, hol tart. Érdemes felírni.</p><button class="btn ghost" onclick="location.reload()">Újabb bejelentés</button></div>`;
+      document.getElementById('szam').value = r.szam;
+    } catch (err) { toast(err.message, 'err'); btn.disabled = false; btn.textContent = 'Bejelentés küldése'; }
+  };
+  document.getElementById('sf').onsubmit = async e => {
+    e.preventDefault();
+    const out = document.getElementById('sres');
+    try {
+      const r = await api('/lakossagi/statusz?szam=' + encodeURIComponent(document.getElementById('szam').value.trim()));
+      out.innerHTML = `<div class="callout blue"><div><b>${esc(r.allapot_nev)}</b><br><span class="small muted">${esc(r.kategoria)} · beküldve ${fmt.date(r.letrehozva)}${r.frissitve !== r.letrehozva ? `, utoljára frissítve ${fmt.ago(r.frissitve)}` : ''}</span>${r.valasz ? `<p style="margin:6px 0 0">${esc(r.valasz)}</p>` : ''}</div></div>`;
+    } catch (err) { out.innerHTML = `<div class="callout red">${esc(err.message)}</div>`; }
+  };
+})();
+</script>
+</body>
+</html>

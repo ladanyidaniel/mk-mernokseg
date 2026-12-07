@@ -113,7 +113,8 @@
 
   // ── Fejléc és lábléc ──────────────────────────────────────────────
   const NAV = [
-    ['index.html#utinfo', 'Útinfo', 'utinfo'],
+    ['utinfo.html', 'Útinfó', 'utinfo'],
+    ['bejelentes.html', 'Hibabejelentés', 'bejelentes'],
     ['index.html#esemenyek', 'Események', 'esemenyek'],
     ['index.html#csatlakozz', 'Csatlakozz', 'csatlakozz'],
     ['chat.html', 'Segítség', 'chat'],

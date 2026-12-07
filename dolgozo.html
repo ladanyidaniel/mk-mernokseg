@@ -5,10 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dolgozói panel – Mezőkovácsházi Mérnökség</title>
   <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/mk.css?v=10">
-  <script src="assets/js/mk.js?v=7"></script>
+  <link rel="stylesheet" href="assets/css/mk.css?v=11">
+  <script src="assets/js/mk.js?v=8"></script>
   <script src="assets/js/discord-editor.js?v=7"></script>
   <script src="assets/js/ber.js?v=4"></script>
+  <script src="assets/js/terkep.js?v=1"></script>
+  <script src="assets/js/rendszerek.js?v=1"></script>
   <style>
     .content { padding: 28px 0 60px; }
     .content h2 { display: flex; align-items: center; gap: 10px; }
@@ -99,16 +101,28 @@ function navModel() {
   const by = g => Object.entries(META.kinds).filter(([, d]) => d.group === g).map(([id, d]) => ({ id, ic: d.icon, label: d.label }));
   const m = [
     { id: 'attekintes', ic: '🏠', label: 'Áttekintés' },
+    { id: 'szolgalat', ic: '🦺', label: 'Szolgálat' },
+    { label: 'Munka', ic: '🛠️', items: [
+      { id: 'munkalapok', ic: '🛠️', label: 'Munkalapok' },
+      { id: 'jarmuvek', ic: '🚐', label: 'Járművek' },
+      { id: 'raktar', ic: '📦', label: 'Raktár', count: STATS.low_stock },
+      { id: 'projektek', ic: '📁', label: 'Projektek' },
+      { id: 'utinfo', ic: '🚧', label: 'Élő útinfó' },
+    ] },
     { label: 'Hírek', ic: '📰', items: by('feed') },
     { label: 'Naplók', ic: '📓', items: by('naplo') },
     { label: 'Kérelmek', ic: '📝', items: [...by('kerelem'), ...by('otlet')] },
+    { id: 'kepzesek', ic: '🎓', label: 'Képzések' },
     { id: 'radio', ic: '📻', label: 'Rádió' },
-    { id: 'raktar', ic: '📦', label: 'Raktár', count: STATS.low_stock },
-    { id: 'projektek', ic: '📁', label: 'Projektek' },
-    { id: 'fizetes', ic: '💰', label: 'Fizetésem' },
+    { label: 'Én', ic: '👤', items: [
+      { id: 'adatlap', ic: '👤', label: 'Adatlapom' },
+      { id: 'fizetes', ic: '💰', label: 'Fizetésem' },
+    ] },
   ];
   if (USER.isStaff) m.push({ label: 'Vezetés', ic: '⭐', count: STATS.pending_requests, items: [
     { id: 'jovahagyas', ic: '✅', label: 'Jóváhagyások', count: STATS.pending_requests },
+    { id: 'lakossagi', ic: '📮', label: 'Lakossági bejelentések' },
+    { id: 'adatlap', ic: '🗂️', label: 'Dolgozói adatlapok' },
     { id: 'esemenyek', ic: '📅', label: 'Események' },
     { id: 'ber', ic: '💰', label: 'Bérszámfejtés' },
     { id: 'tervezo', ic: '🚧', label: 'Forgalomtechnikai tervező' },
@@ -135,7 +149,7 @@ document.addEventListener('click', e => {
     closeMenu();
     if (same) return;
     const it = navModel()[btn.dataset.dd];
-    const active = location.hash.slice(1) || 'attekintes';
+    const active = location.hash.slice(1).split('/')[0] || 'attekintes';
     const menu = document.createElement('div');
     menu.className = 'dd-menu';
     menu.setAttribute('role', 'menu');
@@ -168,6 +182,13 @@ function route() {
   if (page === 'esemenyek' && USER.isStaff) return pageEvents(main);
   if (page === 'felhasznalok') { location.replace('#radio'); return; }
   if (page === 'tervezo') { location.href = 'tervezo.html'; return; }
+  if (page === 'utinfo') { location.href = 'utinfo.html'; return; }
+  if (page === 'szolgalat') return pageSzolgalat(main);
+  if (page === 'munkalapok') return pageMunkalapok(main);
+  if (page === 'jarmuvek') return pageJarmuvek(main);
+  if (page === 'kepzesek') return pageKepzesek(main);
+  if (page === 'adatlap') return pageAdatlap(main);
+  if (page === 'lakossagi' && USER.isStaff) return pageLakossagi(main);
   if (page === 'radio') return pageRadio(main);
   if (page === 'raktar') return pageRaktar(main);
   if (page === 'fizetes') return pageFizetes(main);
@@ -399,9 +420,11 @@ async function pageOverview(main) {
   main.innerHTML = `
     <h2>${hello}, ${esc(name)}!</h2>
     <p class="intro">Itt látod, mi történt azóta, hogy utoljára itt jártál.</p>
+    <div id="duty"></div>
     <div class="stats" id="stats"></div>
     <div class="quick">
-      <a class="btn" href="#szolgalati">Szolgálat rögzítése</a>
+      <a class="btn" href="#munkalapok">Munkalapok</a>
+      <a class="btn ghost" href="#szolgalati">Szolgálat utólag</a>
       <a class="btn ghost" href="#tankolas">Tankolás</a>
       <a class="btn ghost" href="#jelentes">Jelentés</a>
       <a class="btn ghost" href="#szabadsag">Szabadság kérése</a>
@@ -413,6 +436,8 @@ async function pageOverview(main) {
       <section class="panel"><h3>Legutóbbi bejegyzéseim</h3><div class="mini" id="mine"><div class="skeleton"></div></div></section>
     </div>
     <section class="panel"><h3>Közelgő események</h3><div class="mini" id="evs"><div class="skeleton"></div></div></section>`;
+  const duty = () => { RZ.clear(); dutyWidget(document.getElementById('duty'), duty); };
+  duty();
   const s = STATS;
   const tiles = [
     ['#esemenyek', s.upcoming_events, 'közelgő esemény', USER.isStaff ? '#esemenyek' : 'index.html#esemenyek'],

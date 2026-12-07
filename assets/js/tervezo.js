@@ -1120,6 +1120,58 @@
     };
   };
 
+
+  // ── Élesítés: a terv lezárásként megjelenik az élő útinfó térképen ──
+  const LZ_VONAL = { bolyasor: 'lezart', korlatsor: 'lezart', bolya_pont: 'lezart', zarovonal: 'lezart', terelout: 'tereles' };
+  function planGeo() {
+    const c = plan.crop;
+    const W = p => { const q = rot(p, c.rot); return [Math.round((c.cx + q[0]) * 10) / 10, Math.round((c.cz + q[1]) * 10) / 10]; };
+    const g = { vonalak: [], pontok: [], terulet: [] };
+    for (const it of plan.items) {
+      const k = K.byId[it.t]; if (!k) continue;
+      if (LZ_VONAL[it.t] && it.pts?.length > 1) g.vonalak.push({ t: LZ_VONAL[it.t], p: it.pts.map(W) });
+      else if (it.t === 'munkaterulet' && !g.terulet.length) {
+        const hw = it.w / 2, hh = it.h / 2;
+        g.terulet = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(p => { const q = rot(p, it.r || 0); return W([it.x + q[0], it.y + q[1]]); });
+      } else if (!it.pts && it.x != null && (K.isTabla(k) || k.kat === 'eszkoz')) g.pontok.push({ p: W([it.x, it.y]), t: it.t });
+    }
+    if (!g.vonalak.length && !g.pontok.length && !g.terulet.length) g.terulet = [[-c.w / 2, -c.h / 2], [c.w / 2, -c.h / 2], [c.w / 2, c.h / 2], [-c.w / 2, c.h / 2]].map(W);
+    g.pontok = g.pontok.slice(0, 200);
+    return g;
+  }
+  $('#bUtinfo').onclick = () => {
+    if (!plan.crop) { toast('Előbb jelöld ki a kivágást a térképen.', 'warn'); return; }
+    const ld = (d = new Date()) => { d = new Date(d); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+    const g = planGeo();
+    openDialog('Élesítés az élő útinfóban', `<form class="form" id="uiForm"><p class="muted" style="margin:0">A terv lezárásként megjelenik a nyilvános <a href="utinfo.html" target="_blank">élő útinfó</a> térképen, és a tervlappal együtt kikerül a Discord #útinfó csatornába. A vége után magától feloldódik.</p>
+      <p class="small" style="margin:0">A térképre kerül: ${g.vonalak.length} vonal (bólyasor, korlát, záróvonal, terelőút), ${g.pontok.length} tábla vagy eszköz${g.terulet.length ? ', munkaterület' : ''}.</p>
+      <label>Cím<input name="cim" required maxlength="150" value="${esc($('#pTitle').value)}"></label>
+      <label>Típus<select name="tipus"><option value="felszakasz">🚧 Félpályás lezárás</option><option value="teljes">⛔ Teljes útlezárás</option><option value="tereles">↪️ Terelés</option><option value="munka">🦺 Útmunka</option><option value="sebesseg">🐢 Sebességkorlátozás</option><option value="egyeb">ℹ️ Egyéb</option></select></label>
+      <label>Helyszín<input name="helyszin" maxlength="200" placeholder="pl. Fő utca 10–24."></label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label>Kezdete<input type="datetime-local" name="kezdete" value="${ld()}"></label><label>Vége (üres: visszavonásig)<input type="datetime-local" name="vege"></label></div>
+      <label>Leírás<textarea name="leiras" rows="3" maxlength="2000">${esc(plan.lap?.leiras || '')}</textarea></label>
+      <label>Terelőút szövegesen<input name="tereles" maxlength="500"></label>
+      <div class="form-actions"><button class="btn">Élesítés</button></div></form>`);
+    $('#uiForm').onsubmit = async ev => {
+      ev.preventDefault();
+      const f = ev.target, btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Küldés…';
+      try {
+        const saved = await save();
+        if (!saved) throw new Error('A mentés nem sikerült.');
+        const fd = new FormData();
+        for (const k of ['cim', 'tipus', 'helyszin', 'leiras', 'tereles']) fd.append(k, f[k].value);
+        fd.append('kezdete', String(f.kezdete.value ? Date.parse(f.kezdete.value) : Date.now()));
+        if (f.vege.value) fd.append('vege', String(Date.parse(f.vege.value)));
+        fd.append('geo', JSON.stringify(planGeo()));
+        fd.append('terv_id', meta.id);
+        fd.append('png', await sheetBlob(1.5), 'terv.png');
+        const r = await api('/utinfo', { method: 'POST', form: fd });
+        dlg.close(); toast('Élesítve. Megjelent az élő útinfóban.');
+        window.open('utinfo.html#' + r.id, '_blank');
+      } catch (e) { toast(e.message, 'err'); btn.disabled = false; btn.textContent = 'Élesítés'; }
+    };
+  };
+
   // ── Indítás ───────────────────────────────────────────────────────
   renderPalette();
   const qid = new URLSearchParams(location.search).get('id');
