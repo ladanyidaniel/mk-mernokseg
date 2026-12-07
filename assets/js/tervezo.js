@@ -31,24 +31,33 @@
 
   // ── Adatok betöltése ──────────────────────────────────────────────
   let KAT = { tiltott: [], sebessegek: [30, 40, 60], en: { nev: MK.user.username, beosztas: '' } };
-  const [mapData] = await Promise.all([
-    fetch('assets/data/mezokova-utak.json?v=1').then(r => r.json()),
+  const [osmData] = await Promise.all([
+    MKTerkep.load(),
     api('/terv/katalogus').then(k => { KAT = k; }).catch(() => {}),
   ]);
   if (MK.user.isAdmin) $('#bKat').hidden = false;
-  const MB = mapData.meta.bounds;   // [minX, minZ, maxX, maxZ]
-  const mapSvg = cols => mapData.p.map(p => {
+  // Alaptérképek: 'osm' = a valós Mezőkovácsháza (OpenStreetMap), 'jatek' = a régi, játékból exportált térkép (régi tervekhez)
+  const ALAP = { osm: { terv: MKTerkep.osmSvg(osmData, 'terv', { cls: 'tvt_' }).svg, ov: MKTerkep.osmSvg(osmData, 'attekinto', { cls: 'tvo_' }).svg, town: MKTerkep.TOWN } };
+  const dynSt = document.head.appendChild(document.createElement('style'));
+  const mapSvg = (d, cols) => d.p.map(p => {
     let s = '';
     for (let i = 1; i < p.length; i += 2) s += p[i] + ',' + p[i + 1] + ' ';
     return `<polygon points="${s}" fill="${cols[p[0]]}"/>`;
   }).join('');
-  const MAP_SVG = mapSvg(MAP_COL);
-  const MAP_SVG_OV = mapSvg(['#9aa1aa', '#4a515b', '#ffffff']);   // áttekintő térkép: erősebb kontraszt
-  const TOWN = [-4400, -12800, 5200, 400];                          // a belterület (kezdő nézet)
+  let MAP_SVG, MAP_SVG_OV, TOWN;
+  async function useMap(alap) {
+    if (alap === 'jatek' && !ALAP.jatek) {
+      const d = await fetch('assets/data/mezokova-utak.json?v=1').then(r => r.json());
+      ALAP.jatek = { terv: mapSvg(d, MAP_COL), ov: mapSvg(d, ['#9aa1aa', '#4a515b', '#ffffff']), town: [-4400, -12800, 5200, 400] };
+    }
+    const a = ALAP[alap] || ALAP.osm;
+    MAP_SVG = a.terv; MAP_SVG_OV = a.ov; TOWN = a.town;
+  }
+  await useMap('osm');
   $('#loading').remove();
 
   // ── Állapot ───────────────────────────────────────────────────────
-  const blank = () => ({ v: 1, crop: null, jel: 1, items: [], lap: { leiras: '', jegyzetek: '', jovahagyta: 'Hersonic Dániel', jovahagyta_beosztas: 'mérnökségvezető' } });
+  const blank = () => ({ v: 1, alap: 'osm', crop: null, jel: 1, items: [], lap: { leiras: '', jegyzetek: '', jovahagyta: 'Hersonic Dániel', jovahagyta_beosztas: 'mérnökségvezető' } });
   let plan = blank();
   let meta = { id: null, number: null };
   let mode = 'map';
@@ -85,6 +94,8 @@
   function setView(v) {
     views[mode] = v;
     cv.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`);
+    const k = v.w / Math.max(1, stage.clientWidth);
+    dynSt.textContent = MKTerkep.dynCss('tvo_', k) + MKTerkep.dynCss('tvt_', k);
   }
   function fitView() {
     const r = stage.getBoundingClientRect();
@@ -924,6 +935,9 @@
     try {
       const r = await api('/terv?id=' + encodeURIComponent(id));
       plan = Object.assign(blank(), r.data); plan.lap = Object.assign(blank().lap, r.data.lap || {});
+      if (!r.data.alap) plan.alap = 'jatek';
+      await useMap(plan.alap);
+      if (plan.alap === 'jatek') toast('Ez a terv még a régi, játékbeli térképen készült, ezért azon jelenik meg.', 'warn');
       $('#pTitle').value = r.title;
       setMeta(r);
       undo.length = redo.length = 0; dirty = false; views = { map: null, plan: null };
@@ -935,6 +949,7 @@
   $('#bNew').onclick = () => {
     if (dirty && !confirm('A nem mentett változások elvesznek. Új tervet kezdesz?')) return;
     plan = blank(); setMeta({}); $('#pTitle').value = 'Névtelen terv'; undo.length = redo.length = 0; dirty = false;
+    useMap('osm');
     views = { map: null, plan: null }; switchMode('map');
   };
   $('#bPlans').onclick = async () => {
@@ -1021,6 +1036,7 @@
     s += `<g transform="rotate(${-c.rot}) translate(${-c.cx} ${-c.cz})">${MAP_SVG}</g>`;
     s += plan.items.map(it => itemSVG(it, { export: true })).join('');
     s += `</svg><rect x="${dx}" y="${dy}" width="${dw}" height="${dh}" fill="none" stroke="#1a1f29" stroke-width="1"/>`;
+    if (plan.alap !== 'jatek') s += K.txt(dx + dw - 8, dy + dh - 8, 'Térkép: © OpenStreetMap közreműködők', 10, { a: 'end', w: 400, fill: '#555' });
     // északjel + lépték
     s += `<g transform="translate(${dx + 38} ${dy + 46})"><circle r="21" fill="#fff" stroke="#1a1f29" stroke-width="1.5"/><g transform="rotate(${-c.rot})"><path d="M0 -17 L7 9 L0 4 L-7 9Z" fill="#1a1f29"/>${K.txt(0, -24, 'É', 13)}</g></g>`;
     const barM = [5, 10, 20, 50, 100, 200].find(m => m / STUD_M * sc > 90) || 200;
@@ -1126,7 +1142,7 @@
   function planGeo() {
     const c = plan.crop;
     const W = p => { const q = rot(p, c.rot); return [Math.round((c.cx + q[0]) * 10) / 10, Math.round((c.cz + q[1]) * 10) / 10]; };
-    const g = { vonalak: [], pontok: [], terulet: [] };
+    const g = { alap: plan.alap || 'osm', vonalak: [], pontok: [], terulet: [] };
     for (const it of plan.items) {
       const k = K.byId[it.t]; if (!k) continue;
       if (LZ_VONAL[it.t] && it.pts?.length > 1) g.vonalak.push({ t: LZ_VONAL[it.t], p: it.pts.map(W) });
@@ -1181,6 +1197,8 @@
     try { draft = JSON.parse(localStorage.getItem('mk_terv_draft') || 'null'); } catch {}
     if (draft?.plan && !draft.meta?.id && (draft.plan.items?.length || draft.plan.crop)) {
       plan = Object.assign(blank(), draft.plan);
+      if (!draft.plan.alap && draft.plan.crop) plan.alap = 'jatek';
+      await useMap(plan.alap);
       $('#pTitle').value = draft.title || 'Névtelen terv';
       toast('Visszatöltöttem a legutóbbi, nem mentett tervedet.', 'warn');
     } else if (draft?.meta?.id) { await load(draft.meta.id); }

@@ -3,6 +3,7 @@
 //  lakossági bejelentések. A dolgozo.html globálisait használja
 //  (api, esc, fmt, toast, USER, openDialog, dlg).
 // =====================================================================
+const OSM_ATTER = Date.parse('2026-12-07T15:00:00Z');   // ettől kezdve valós (OSM) koordináták
 const RZ = {
   ML_ALLAPOT: { nyitott: 'Nyitott', kiosztva: 'Kiosztva', folyamatban: 'Folyamatban', kesz: 'Jóváhagyásra vár', elfogadva: 'Elfogadva' },
   ML_PRIO: { surgos: '🔴 Sürgős', normal: '🟡 Normál', alacsony: '🟢 Alacsony' },
@@ -188,9 +189,9 @@ async function munkalapReszlet(main, id) {
       ${m.kep_url ? `<a href="${esc(m.kep_url)}" target="_blank" rel="noopener"><img class="thumb" src="${esc(m.kep_url)}" alt="Fotó az elvégzett munkáról" style="margin-top:12px"></a>` : ''}
       ${m.dontes_megj ? `<div class="note ${m.allapot === 'elfogadva' ? 'approved' : 'rejected'}" style="margin-top:12px"><b>${m.allapot === 'elfogadva' ? 'Elfogadva' : 'Visszaküldve'}</b> – ${esc(m.dontes_by || '')}: ${esc(m.dontes_megj)}</div>` : ''}
       <div class="quick" style="margin:16px 0 0">${act.join('')}</div></section>
-      <section class="panel" style="padding:0;overflow:hidden">${m.x != null ? '<div id="mMap" style="height:100%;min-height:320px;border:0;border-radius:0"></div>' : '<div class="empty" style="margin:22px">Nincs megjelölve a térképen.</div>'}</section>
+      <section class="panel" style="padding:0;overflow:hidden">${m.x != null && m.letrehozva >= OSM_ATTER ? '<div id="mMap" style="height:100%;min-height:320px;border:0;border-radius:0"></div>' : '<div class="empty" style="margin:22px">Nincs megjelölve a térképen.</div>'}</section>
     </div>`;
-  if (m.x != null) {
+  if (m.x != null && m.letrehozva >= OSM_ATTER) {
     const mp = await MKTerkep.create(document.getElementById('mMap'), { onView: () => { mp && (mp.layer.innerHTML = MKTerkep.pin([m.x, m.z], mp.px, '#dc2626')); } });
     mp.fit([m.x - 120, m.z - 120, m.x + 120, m.z + 120], 0); mp.layer.innerHTML = MKTerkep.pin([m.x, m.z], mp.px, '#dc2626');
   }
@@ -492,7 +493,7 @@ async function pageLakossagi(main) {
   try { [D, dolg] = await Promise.all([api('/lakossagi'), api('/munkalapok').then(r => r.dolgozok)]); } catch (err) { document.getElementById('lList').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
   const col = a => ({ uj: '#dc2626', folyamatban: '#eab308', munkalap: '#3b82f6', megoldva: '#22c55e', elutasitva: '#64748b' }[a]);
   const mp = await MKTerkep.create(document.getElementById('lMap'), { onView: () => paint() });
-  function paint() { mp.layer.innerHTML = D.rows.filter(l => l.x != null).map(l => MKTerkep.pin([l.x, l.z], mp.px, col(l.allapot), l.id === sel ? esc(l.szam) : '')).join(''); }
+  function paint() { mp.layer.innerHTML = D.rows.filter(l => l.x != null && l.letrehozva >= OSM_ATTER).map(l => MKTerkep.pin([l.x, l.z], mp.px, col(l.allapot), l.id === sel ? esc(l.szam) : '')).join(''); }
   paint();
   const list = document.getElementById('lList');
   list.innerHTML = D.rows.length ? D.rows.map(l => `<div class="wcard" data-id="${l.id}" style="border-left-color:${col(l.allapot)};cursor:pointer">
@@ -506,7 +507,7 @@ async function pageLakossagi(main) {
     const c = e.target.closest('.wcard'); if (!c) return;
     const l = D.rows.find(x => x.id === c.dataset.id);
     const a = e.target.closest('[data-a]')?.dataset.a;
-    if (!a) { sel = l.id; if (l.x != null) mp.fit([l.x - 150, l.z - 150, l.x + 150, l.z + 150], 0); paint(); return; }
+    if (!a) { sel = l.id; if (l.x != null && l.letrehozva >= OSM_ATTER) mp.fit([l.x - 150, l.z - 150, l.x + 150, l.z + 150], 0); paint(); return; }
     if (a === 'ml') {
       openDialog('Munkalap a bejelentésből', `<form class="form" id="lmF"><p class="muted" style="margin:0">${esc(l.szam)} · ${esc(l.kategoria)}</p>
         <div class="row"><div class="field"><label>Prioritás</label><select name="prioritas">${Object.entries(RZ.ML_PRIO).map(([k, v]) => `<option value="${k}" ${k === 'normal' ? 'selected' : ''}>${v}</option>`).join('')}</select></div>

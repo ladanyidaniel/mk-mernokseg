@@ -4,9 +4,63 @@
 // =====================================================================
 (function () {
   let dataP = null;
-  const load = () => dataP ||= fetch((window.MK?.BASE || '') + 'assets/data/mezokova-utak.json?v=1').then(r => r.json());
-  const TOWN = [-4400, -12800, 5200, 400];
-  const COLS = ['#c9cdd2', '#59616b', '#ffffff'];
+  const load = () => dataP ||= fetch((window.MK?.BASE || '') + 'assets/data/mezokova-osm.json?v=1').then(r => r.json());
+  const TOWN = [-5000, -6200, 9200, 3600];     // a belterület (kezdő nézet), stud
+
+  // ── Valós térkép (OpenStreetMap) SVG-be ─────────────────────────────
+  // stílus: 'terkep' (színes, nyilvános oldalak), 'terv' (mérnöki, tervlap), 'attekinto' (tervező kivágás)
+  const UT_W = [32, 25, 21, 14, 11, 7];       // úttípusonkénti szélesség stud-ban (≈ 9, 7, 6, 4, 3, 2 m)
+  const STILUS = {
+    terkep: { bg: '#f2efe9', zold: ['#d4e9c0', '#c2d8bd'], viz: '#aad3df', epF: '#ddd5cd', epS: '#c9bcb0', cas: '#b9b3a8', ut: ['#f9e7a6', '#ffffff', '#ffffff', '#ffffff', '#c9a97c', '#e7a39a'], rail: '#8b8b8b', nev: '#4a4036', poi: '#7a3e9d' },
+    terv: { bg: '#ffffff', zold: ['#f1f5ee', '#eef2ec'], viz: '#e2eef3', epF: '#f2f2f1', epS: '#cfd2d4', cas: '#9aa1aa', ut: ['#dfe2e5', '#e3e6e8', '#e6e8ea', '#eceef0', '#eef0f1', '#f3f4f5'], rail: '#9aa1aa', nev: '#6b7480', poi: '#6b7480' },
+    attekinto: { bg: '#f3f4f1', zold: ['#e2ecd9', '#dbe5d4'], viz: '#cfe3ec', epF: '#dcdad6', epS: '#c7c3bd', cas: '#7d848d', ut: ['#ffffff', '#ffffff', '#ffffff', '#ffffff', '#e8dcc6', '#eeeeee'], rail: '#8b8b8b', nev: '#3d444c', poi: '#6b4f8f' },
+  };
+  const pts = (a, i = 0) => { let o = ''; for (; i < a.length; i += 2) o += a[i] + ',' + a[i + 1] + ' '; return o; };
+  const dPath = (a, i = 0) => { let o = 'M'; for (; i < a.length; i += 2) o += (i > 0 && o.length > 1 ? ' L' : '') + a[i] + ' ' + a[i + 1]; return o; };
+  let idc = 0;
+  function osmSvg(d, stilus = 'terkep', { nevek = true, cls = '' } = {}) {
+    const S = STILUS[stilus] || STILUS.terkep, pid = 'mkn' + (++idc) + '_';
+    const C = k => cls ? ` class="${cls}${k}"` : '';
+    let o = '';
+    for (const z of d.zold) o += `<polygon points="${pts(z, 1)}" fill="${S.zold[z[0]] || S.zold[0]}"/>`;
+    for (const v of d.viz) o += `<polygon points="${pts(v)}" fill="${S.viz}"/>`;
+    for (const v of d.patak) o += `<polyline points="${pts(v)}" fill="none" stroke="${S.viz}" stroke-width="10" stroke-linecap="round"/>`;
+    o += `<g fill="${S.epF}" stroke="${S.epS}" stroke-width="1.5">${d.epulet.map(e => `<polygon points="${pts(e)}"/>`).join('')}</g>`;
+    for (const r of d.vasut) o += `<polyline points="${pts(r, 1)}" fill="none" stroke="${S.rail}" stroke-width="${r[0] ? 6 : 4}"${r[0] ? '' : ' stroke-dasharray="14 10"'}/>`;
+    // utak: először a szegélyek (alacsonyabb rangúak alul), aztán a kitöltés
+    const order = [...d.ut].sort((a, b) => b[0] - a[0]);
+    let cas = '', fill = '';
+    for (const u of order) {
+      const w = UT_W[u[0]] || 10, p = pts(u, 2);
+      if (u[0] <= 3) cas += `<polyline${C('c' + u[0])} points="${p}" stroke-width="${w + 4}"/>`;
+      fill += `<polyline${C('f' + u[0])} points="${p}" stroke="${S.ut[u[0]]}" stroke-width="${w}"${u[0] === 4 ? ' stroke-dasharray="18 8"' : u[0] === 5 ? ' stroke-dasharray="6 6"' : ''}/>`;
+    }
+    o += `<g fill="none" stroke="${S.cas}" stroke-linecap="round" stroke-linejoin="round">${cas}</g><g fill="none" stroke-linecap="round" stroke-linejoin="round">${fill}</g>`;
+    if (nevek) {
+      let defs = '', tx = '';
+      d.nev.forEach((n, i) => {
+        let a = n.slice(1);
+        if (a[0] > a[a.length - 2]) { const r = []; for (let k = a.length - 2; k >= 0; k -= 2) r.push(a[k], a[k + 1]); a = r; }
+        defs += `<path id="${pid}${i}" d="${dPath(a)}"/>`;
+        tx += `<text${C('t')} font-family="Arial, sans-serif" font-size="17" font-weight="700" fill="${S.nev}" stroke="${S.bg}" stroke-width="5" paint-order="stroke" dy="6"><textPath href="#${pid}${i}" startOffset="50%" text-anchor="middle">${n[0].replace(/[<&]/g, '')}</textPath></text>`;
+      });
+      o += `<defs>${defs}</defs><g pointer-events="none">${tx}</g>`;
+      o += `<g${C('p')} pointer-events="none" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="${S.poi}" stroke="${S.bg}" stroke-width="4" paint-order="stroke">${d.poi.map(p => `<circle cx="${p[1]}" cy="${p[2]}" r="6" fill="${S.poi}" stroke="#fff" stroke-width="2"/><text x="${p[1] + 10}" y="${p[2] + 5}">${p[0].replace(/[<&]/g, '')}</text>`).join('')}</g>`;
+    }
+    return { bg: S.bg, svg: o };
+  }
+  // Távolról nézve is látszódjanak az utak: legalább ennyi képernyőpixel széles legyen (kitöltés)
+  const MIN_PX = [3.4, 2.8, 2.2, 1.5, 1.2, 0.9];
+  function dynCss(cls, k) {          // k: hány stud egy képernyőpixel
+    let c = '';
+    UT_W.forEach((w, i) => {
+      const f = Math.max(w, k * MIN_PX[i]);
+      c += `.${cls}f${i}{stroke-width:${f.toFixed(1)}}`;
+      if (i <= 3) c += `.${cls}c${i}{stroke-width:${(f + Math.max(4, k * 1.4)).toFixed(1)}}`;
+    });
+    c += `.${cls}t{opacity:${k > 2.2 ? 0 : 1}}.${cls}p{opacity:${k > 3 ? 0 : 1}}`;
+    return c;
+  }
 
   const LZ_STYLE = {
     lezart: { stroke: '#dc2626', w: 7, dash: '', halo: '#fff' },
@@ -26,18 +80,17 @@
     const svg = el.querySelector('svg');
     const d = await load();
     el.querySelector('.mkmap-load').remove();
-    let s = '';
-    for (const p of d.p) {
-      let pts = '';
-      for (let i = 1; i < p.length; i += 2) pts += p[i] + ',' + p[i + 1] + ' ';
-      s += `<polygon points="${pts}" fill="${COLS[p[0]]}"/>`;
-    }
-    svg.innerHTML = `<rect x="-60000" y="-60000" width="120000" height="120000" fill="#eceee9"/><g class="base">${s}</g><g class="layer"></g>`;
+    const cls = 'mko' + (++idc) + '_';
+    const m = osmSvg(d, 'terkep', { cls });
+    svg.innerHTML = `<style></style><rect x="-60000" y="-60000" width="120000" height="120000" fill="${m.bg}"/><g class="base">${m.svg}</g><g class="layer"></g>`;
+    const dyn = svg.querySelector('style');
+    el.insertAdjacentHTML('beforeend', '<div class="mkmap-attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>');
     const layer = svg.querySelector('.layer');
     let v = { x: 0, y: 0, w: 1, h: 1 }, ready = false;
     const set = nv => {
       v = nv;
       svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`);
+      dyn.textContent = dynCss(cls, Math.max(v.w / (el.clientWidth || 600), v.h / (el.clientHeight || 400)));
       if (ready) setTimeout(() => opts.onView?.());
     };
     const aspect = () => (el.clientWidth || 600) / (el.clientHeight || 400);
@@ -107,6 +160,7 @@
   const path = pts => 'M' + pts.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L');
   /** Egy lezárás (geo) SVG-je az aktuális nagyításhoz. */
   function lezarasSvg(geo, px, { kiemelt = false, id = '' } = {}) {
+    if (id && geo.alap !== 'osm') return '';         // régi, játéktérképes rögzítés: a valós térképen nem jelenik meg
     let o = `<g data-id="${id}" class="lz${kiemelt ? ' on' : ''}" style="cursor:pointer">`;
     if (geo.terulet?.length > 2) o += `<polygon points="${geo.terulet.map(p => p.join(',')).join(' ')}" fill="rgba(220,38,38,.18)" stroke="#dc2626" stroke-width="${px(2)}" stroke-dasharray="${px(6)} ${px(4)}"/>`;
     for (const l of geo.vonalak || []) {
@@ -136,5 +190,5 @@
   }
   const geoPoints = g => [...(g.vonalak || []).flatMap(l => l.p), ...(g.pontok || []).map(p => p.p), ...(g.terulet || []), ...(g.kozep ? [g.kozep] : [])];
 
-  window.MKTerkep = { create, lezarasSvg, pin, bounds, geoPoints, LZ_STYLE, TOWN };
+  window.MKTerkep = { create, load, osmSvg, dynCss, lezarasSvg, pin, bounds, geoPoints, LZ_STYLE, TOWN };
 })();
