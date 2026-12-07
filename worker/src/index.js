@@ -2602,6 +2602,46 @@ async function handleBerErtesit(req, env) {
   return { ok: true, sent, failed };
 }
 
+/** Bevallás: az időszakban ténylegesen kifizetett bérek (kifizetés napja szerint) és a kassza mozgásai. */
+async function handleBerBevallas(req, env) {
+  const user = await requireStaff(req, env);
+  const sp = new URL(req.url).searchParams, from = sp.get('from'), to = sp.get('to');
+  if (!ymdOk(from) || !ymdOk(to) || to < from) fail(400, 'Érvénytelen időszak.');
+  if ((Date.parse(to) - Date.parse(from)) / 864e5 > 400) fail(400, 'Legfeljebb egy évre lehet bevallást készíteni.');
+  const t0 = bpDayStart(from), t1 = bpDayStart(addDays(to, 1));
+  const { results: tet } = await env.DB.prepare(`SELECT t.discord_id, t.nev, t.beosztas, t.osszeg, COALESCE(t.ado, 0) AS ado, COALESCE(t.netto, t.osszeg) AS netto, t.alap, t.potlek, t.bonusz, t.korrekcio,
+      t.kifizetve_at, t.kifizetve_by, f.id AS futas_id, f.szam, f.datum_tol, f.datum_ig
+    FROM ber_tetelek t JOIN ber_futasok f ON f.id = t.futas_id WHERE t.kifizetve = 1 AND t.kifizetve_at >= ?1 AND t.kifizetve_at < ?2 ORDER BY t.kifizetve_at`).bind(t0, t1).all();
+  const szemely = new Map();
+  for (const t of tet) {
+    const p = szemely.get(t.discord_id) || { discord_id: t.discord_id, nev: t.nev, beosztas: t.beosztas, db: 0, alap: 0, bonusz: 0, korrekcio: 0, brutto: 0, ado: 0, netto: 0, jegyzekek: [] };
+    p.nev = t.nev; p.beosztas = t.beosztas || p.beosztas;
+    p.db++; p.alap += t.alap + t.potlek; p.bonusz += t.bonusz; p.korrekcio += t.korrekcio; p.brutto += t.osszeg; p.ado += t.ado; p.netto += t.netto;
+    p.jegyzekek.push(t.szam);
+    szemely.set(t.discord_id, p);
+  }
+  const jegyz = new Map();
+  for (const t of tet) {
+    const j = jegyz.get(t.futas_id) || { id: t.futas_id, szam: t.szam, datum_tol: t.datum_tol, datum_ig: t.datum_ig, db: 0, brutto: 0, ado: 0, netto: 0, elso: t.kifizetve_at, utolso: t.kifizetve_at };
+    j.db++; j.brutto += t.osszeg; j.ado += t.ado; j.netto += t.netto; j.utolso = Math.max(j.utolso, t.kifizetve_at);
+    jegyz.set(t.futas_id, j);
+  }
+  const k = await one(env, `SELECT COALESCE(SUM(CASE WHEN tipus = 'bevetel' THEN osszeg END), 0) AS bevetel, COALESCE(SUM(CASE WHEN tipus = 'toke' THEN osszeg END), 0) AS toke,
+    COALESCE(SUM(CASE WHEN osszeg < 0 THEN -osszeg END), 0) AS kiadas, COALESCE(SUM(CASE WHEN tipus = 'korrekcio' AND osszeg > 0 THEN osszeg END), 0) AS korr_plusz FROM kassza WHERE ido >= ?1 AND ido < ?2`, t0, t1);
+  const elotte = await one(env, `SELECT (SELECT COALESCE(SUM(osszeg), 0) FROM kassza WHERE ido < ?1) - (SELECT COALESCE(SUM(osszeg), 0) FROM ber_tetelek WHERE kifizetve = 1 AND kifizetve_at < ?1) AS e`, t0);
+  const brutto = tet.reduce((a, t) => a + t.osszeg, 0);
+  const nyito = elotte?.e || 0;
+  const zaro = nyito + k.bevetel + k.toke + k.korr_plusz - k.kiadas - brutto;
+  return {
+    from, to, ceg: cegAdat(await getSettings(env)),
+    kiallito: (await one(env, 'SELECT rp_name FROM roster WHERE discord_id = ?1', user.id))?.rp_name || user.username,
+    szemelyek: [...szemely.values()].sort((a, b) => b.brutto - a.brutto),
+    jegyzekek: [...jegyz.values()],
+    osszesen: { kifizetesek: tet.length, letszam: szemely.size, brutto, ado: tet.reduce((a, t) => a + t.ado, 0), netto: tet.reduce((a, t) => a + t.netto, 0) },
+    kassza: { nyito, bevetel: k.bevetel, toke: k.toke, egyeb_kiadas: k.kiadas, korrekcio_plusz: k.korr_plusz, berkoltseg: brutto, zaro },
+  };
+}
+
 async function handleBerSajat(req, env) {
   const user = await requireWorker(req, env);
   const cfg = berCfg(await getSettings(env));
@@ -2690,6 +2730,7 @@ const ROUTES = {
   'POST /ber/futas/torles': handleBerFutasTorles,
   'POST /ber/ertesit': handleBerErtesit,
   'GET /ber/sajat': handleBerSajat,
+  'GET /ber/bevallas': handleBerBevallas,
   'GET /terv': handleTervGet,
   'POST /terv/save': handleTervSave,
   'POST /terv/delete': handleTervDelete,

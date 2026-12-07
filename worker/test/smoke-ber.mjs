@@ -20,6 +20,7 @@ async function call(who, method, path, body, expect = 200) {
 }
 const day = new Date(Date.now() + 3600e3).toISOString().slice(0, 10);   // ~ budapesti dátum
 const from = day, to = day;
+const addD = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 
 await call('w', 'GET', '/ber/beallitas', null, 403);
 const be = await call('sv', 'GET', '/ber/beallitas');
@@ -108,6 +109,11 @@ const pay2 = await call('sv', 'POST', '/ber/kifizet', { futas_id: f2.id, tetel_i
 ok(pay2.egyenleg === 75500 - 12000, 'kassza csökken a kifizetéssel', pay2);
 const sj = await call('w', 'GET', '/ber/sajat');
 ok(sj.ceg.adoszam === 'HU89145670' && sj.jegyzekek.some(j => j.netto === 10800), 'saját nettó', sj.jegyzekek);
+const bv = await call('sv', 'GET', `/ber/bevallas?from=${day2}&to=${addD(day, 1)}`);
+ok(bv.osszesen.kifizetesek === 3 && bv.osszesen.brutto === 18500 + 1000 + 12000 && bv.osszesen.ado === 1200 && bv.szemelyek.find(x => x.discord_id === '3').db === 2, 'bevallás összesítés', bv.osszesen);
+ok(bv.kassza.nyito === 0 && bv.kassza.zaro === 63500 && bv.kassza.toke === 100000 && bv.jegyzekek.length === 2, 'bevallás kassza', bv.kassza);
+await call('w', 'GET', `/ber/bevallas?from=${day}&to=${day}`, null, 403);
+await call('sv', 'GET', `/ber/bevallas?from=2025-01-01&to=2026-12-31`, null, 400);
 await call('admin', 'POST', '/ceg', { nev: 'Mezőkovácsházi Mérnökség', adozasi_forma: 'MENTES', ado_szazalek: 50 });
 // visszaállítás
 await call('admin', 'POST', '/ber/beallitas', be.cfg);
