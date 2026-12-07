@@ -39,7 +39,8 @@ BER.breakdown = (row, { korrekcio, korrekcio_ok } = {}) => {
       ${row.potlek ? `<tr><td>➕ Beosztási pótlék (${row.potlek_szazalek ?? row.reszletek?.potlek_szazalek ?? ''}%)</td><td></td><td class="num"><b>${BER.ft(row.potlek)}</b></td></tr>` : ''}
       ${bon.length ? `<tr class="sep"><td colspan="3">Bónuszok</td></tr>${bon.map(line).join('')}` : '<tr class="sep"><td colspan="3">Bónusz ebben az időszakban nincs.</td></tr>'}
       ${k ? `<tr><td>✏️ Korrekció${(korrekcio_ok ?? row.korrekcio_ok) ? ` – ${esc(korrekcio_ok ?? row.korrekcio_ok)}` : ''}</td><td></td><td class="num"><b>${k > 0 ? '+' : ''}${BER.ft(k)}</b></td></tr>` : ''}
-      <tr class="total"><td>Végösszeg</td><td></td><td class="num">${BER.ft((row.alap || 0) + (row.potlek || 0) + (row.bonusz || 0) + k)}</td></tr>
+      <tr class="total"><td>${row.ado ? 'Bruttó' : 'Végösszeg'}</td><td></td><td class="num">${BER.ft((row.alap || 0) + (row.potlek || 0) + (row.bonusz || 0) + k)}</td></tr>
+      ${row.ado ? `<tr><td>➖ Levont adó</td><td></td><td class="num">−${BER.ft(row.ado)}</td></tr><tr class="total"><td>Nettó (kézhez)</td><td></td><td class="num">${BER.ft(row.netto)}</td></tr>` : ''}
     </table>
     ${(row.figyelmeztetes || row.reszletek?.figyelmeztetes || []).map(w => `<p class="warn small">⚠ ${esc(w)}</p>`).join('')}
     ${det}
@@ -56,17 +57,27 @@ async function pageBer(main) {
     <div class="page-head"><div><h2>💰 Bérszámfejtés</h2>
       <p class="intro">Válassz időszakot, és a rendszer mindenkinek kiszámolja a fizetését a szolgálati napló és a beküldött anyagok alapján. A rögzített bérjegyzékben pipálod ki, kinek fizettél már.</p></div>
       <div class="form-actions"><div class="seg" role="group" aria-label="Nézet">
-        <button data-v="szamfejtes">Számfejtés</button><button data-v="jegyzekek">Bérjegyzékek</button><button data-v="szabalyok">Szabályok</button></div></div></div>
+        <button data-v="szamfejtes">Számfejtés</button><button data-v="jegyzekek">Bérjegyzékek</button><button data-v="ceg">Cég és kassza</button><button data-v="szabalyok">Szabályok</button></div></div></div>
+    <div class="ber-ceg" id="berCeg"></div>
     <div id="berBody"><div class="skeleton"></div></div>`;
   const body = () => document.getElementById('berBody');
   const setView = v => {
     view = v;
     main.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
     history.replaceState(null, '', '#ber' + (v === 'szamfejtes' ? '' : '/' + v));
-    ({ szamfejtes: viewSzamfejtes, jegyzekek: viewJegyzekek, szabalyok: viewSzabalyok })[v]();
+    ({ szamfejtes: viewSzamfejtes, jegyzekek: viewJegyzekek, szabalyok: viewSzabalyok, ceg: viewCeg })[v]();
   };
   main.querySelectorAll('[data-v]').forEach(b => b.onclick = () => setView(b.dataset.v));
   try { conf = await api('/ber/beallitas'); } catch (e) { body().innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  const cegSav = () => {
+    const c = conf.ceg, k = conf.kassza;
+    document.getElementById('berCeg').innerHTML = `<span>🏢 <b>${esc(c.nev)}</b></span>${c.adoszam ? `<span>Adószám: <b>${esc(c.adoszam)}</b></span>` : ''}
+      <span>Adózás: <b>${c.adozasi_forma === 'MENTES' ? 'mentes' : `adózó, ${String(c.ado_szazalek).replace('.', ',')}%`}</b></span>${c.cim ? `<span>📍 ${esc(c.cim)}</span>` : ''}
+      <span>Kassza: <b class="${k.egyenleg < 0 ? 'neg' : ''}">${BER.ft(k.egyenleg)}</b></span>
+      <span class="muted">${k.utolso_berfizetes ? `utolsó bérfizetés: ${fmt.dt(k.utolso_berfizetes)}` : 'még nem volt bérfizetés'}</span>`;
+  };
+  const refreshConf = async () => { try { conf = await api('/ber/beallitas'); cegSav(); } catch {} };
+  cegSav();
   const jegyzekId = location.hash.split('/')[2];
   setView(view);
   if (view === 'jegyzekek' && jegyzekId) openJegyzek(jegyzekId);
@@ -106,6 +117,11 @@ async function pageBer(main) {
     const orak = d.sorok.reduce((a, r) => a + r.orak, 0);
     const top = fizetendo.slice(0, 3);
     res.innerHTML = `
+      ${(() => {
+        const k = conf.kassza; if (!d.osszesen || (!k.bevetel && !k.toke && !k.berre_kifizetve)) return '';
+        return k.egyenleg >= d.osszesen ? `<div class="callout blue" style="display:block;margin-bottom:14px">💼 A kasszában <b>${BER.ft(k.egyenleg)}</b> van, ebből a <b>${BER.ft(d.osszesen)}</b> kifizethető, utána <b>${BER.ft(k.egyenleg - d.osszesen)}</b> marad.</div>`
+          : `<div class="callout red" style="display:block;margin-bottom:14px">💼 A kasszában csak <b>${BER.ft(k.egyenleg)}</b> van, a fizetendő <b>${BER.ft(d.osszesen)}</b> – hiányzik <b>${BER.ft(d.osszesen - k.egyenleg)}</b>. Könyvelj be bevételt a Cég és kassza fülön, vagy csökkentsd a kifizetést.</div>`;
+      })()}
       ${d.atfedes.length ? `<div class="callout warn">⚠ Erre az időszakra már van rögzített bérjegyzék: ${d.atfedes.map(x => `<a href="#ber/jegyzekek/${x.id}">${esc(x.szam)}</a> (${BER.hu(x.datum_tol)} – ${BER.hu(x.datum_ig)})`).join(', ')}. Figyelj, hogy senki ne kapjon kétszer.</div>` : ''}
       <div class="stats">
         <div class="stat"><b id="bSum">${BER.ft(d.osszesen)}</b><span>fizetendő összesen</span></div>
@@ -194,22 +210,26 @@ async function pageBer(main) {
     const paidN = f.tetelek.filter(t => t.kifizetve).length, paidSum = f.tetelek.filter(t => t.kifizetve).reduce((a, t) => a + t.osszeg, 0);
     const [c, l] = BER.ALLAPOT[f.allapot] || BER.ALLAPOT.nyitott;
     const unnotified = f.tetelek.filter(t => t.kifizetve && !t.ertesitve).length;
+    const hasAdo = f.tetelek.some(t => t.ado);
     body().innerHTML = `
       <p><a href="#ber/jegyzekek" id="jBack">← Bérjegyzékek</a></p>
       <div class="panel"><div class="ber-jhead"><div><h3>🧾 ${esc(f.szam)} <span class="badge ${c}">${l}</span></h3>
-        <p class="muted">${BER.hu(f.datum_tol)} – ${BER.hu(f.datum_ig)} · rögzítette ${esc(f.letrehozta_nev || '')}, ${fmt.dt(f.letrehozva)}${f.megjegyzes ? ` · ${esc(f.megjegyzes)}` : ''}</p></div>
+        <p class="muted">${BER.hu(f.datum_tol)} – ${BER.hu(f.datum_ig)} · rögzítette ${esc(f.letrehozta_nev || '')}, ${fmt.dt(f.letrehozva)}${f.megjegyzes ? ` · ${esc(f.megjegyzes)}` : ''}</p>
+        <p class="small muted">Kifizető: ${esc(f.ceg.nev)}${f.ceg.adoszam ? ` · adószám ${esc(f.ceg.adoszam)}` : ''} · adózás: ${f.ceg.adozasi_forma === 'MENTES' ? 'mentes' : f.ceg.ado_szazalek + '%'}</p></div>
         <div class="form-actions"><button class="btn ghost sm" id="jCsv">⬇ CSV</button>${unnotified ? `<button class="btn discord sm" id="jDm">📨 Értesítés Discordon (${unnotified})</button>` : ''}
         ${f.tetelek.some(t => !t.kifizetve) ? '<button class="btn green sm" id="jAll">✓ Mind kifizetve</button>' : ''}${USER.isAdmin && !paidN ? '<button class="btn red sm" id="jDel">🗑 Törlés</button>' : ''}</div></div>
         <div class="stats" style="margin:14px 0 0"><div class="stat"><b>${BER.ft(f.osszesen)}</b><span>összesen</span></div><div class="stat"><b>${BER.ft(paidSum)}</b><span>kifizetve</span><small>${paidN}/${f.tetelek.length} fő</small></div><div class="stat"><b>${BER.ft(f.osszesen - paidSum)}</b><span>hátra van</span></div></div></div>
-      <div class="sheet-wrap"><table class="sheet ber-table"><thead><tr><th style="width:44px">Kifizetve</th><th>Dolgozó</th><th class="num">Alap</th><th class="num">Bónusz</th><th class="num">Korrekció</th><th class="num">Végösszeg</th><th>Ki, mikor fizette</th></tr></thead><tbody>
+      ${f.allapot !== 'kifizetve' && f.osszesen - paidSum > f.kassza.egyenleg && (f.kassza.bevetel || f.kassza.toke) ? `<div class="callout red" style="display:block;margin:0 0 14px">💼 A kasszában ${BER.ft(f.kassza.egyenleg)} van, a hátralévő kifizetés ${BER.ft(f.osszesen - paidSum)}.</div>` : ''}
+      <div class="sheet-wrap"><table class="sheet ber-table"><thead><tr><th style="width:44px">Kifizetve</th><th>Dolgozó</th><th class="num">Alap</th><th class="num">Bónusz</th><th class="num">Korrekció</th><th class="num">${hasAdo ? 'Bruttó' : 'Végösszeg'}</th>${hasAdo ? '<th class="num">Adó</th><th class="num">Nettó</th>' : ''}<th>Ki, mikor fizette</th></tr></thead><tbody>
       ${f.tetelek.map(t => `<tr class="ber-row ${t.kifizetve ? 'paid' : ''}">
         <td><label class="paycheck"><input type="checkbox" data-pay="${t.id}" ${t.kifizetve ? 'checked' : ''} aria-label="${esc(t.nev)} kifizetve"></label></td>
         <td><button type="button" class="ber-name" data-open="${t.id}" aria-expanded="false"><span class="caret">▸</span> <b>${esc(t.nev)}</b>${t.beosztas ? `<small>${esc(t.beosztas)}</small>` : ''}</button></td>
         <td class="num"><div class="cell num">${BER.ft(t.alap + t.potlek)}</div></td><td class="num"><div class="cell num">${BER.ft(t.bonusz)}</div></td>
         <td class="num"><div class="cell num">${t.korrekcio ? `<span title="${esc(t.korrekcio_ok || '')}">${t.korrekcio > 0 ? '+' : ''}${BER.ft(t.korrekcio)}</span>` : '–'}${!t.kifizetve ? ` <button type="button" class="linkbtn" data-kor="${t.id}" aria-label="Korrekció">✏️</button>` : ''}</div></td>
         <td class="num"><div class="cell num"><b>${BER.ft(t.osszeg)}</b></div></td>
+        ${hasAdo ? `<td class="num"><div class="cell num">−${BER.ft(t.ado)}</div></td><td class="num"><div class="cell num"><b>${BER.ft(t.netto)}</b></div></td>` : ''}
         <td><div class="cell small">${t.kifizetve ? `${esc(t.kifizetve_by || '')}<br><span class="muted">${fmt.dt(t.kifizetve_at)}${t.ertesitve ? ' · 📨 értesítve' : ''}</span>` : '<span class="muted">–</span>'}</div></td></tr>
-        <tr class="ber-detail" data-d="${t.id}" hidden><td colspan="7">${BER.breakdown({ ...t, tetelek: t.reszletek.tetelek, figyelmeztetes: t.reszletek.figyelmeztetes, potlek_szazalek: t.reszletek.potlek_szazalek })}</td></tr>`).join('')}
+        <tr class="ber-detail" data-d="${t.id}" hidden><td colspan="${hasAdo ? 9 : 7}">${BER.breakdown({ ...t, tetelek: t.reszletek.tetelek, figyelmeztetes: t.reszletek.figyelmeztetes, potlek_szazalek: t.reszletek.potlek_szazalek })}</td></tr>`).join('')}
       </tbody></table></div>`;
     const B = body();
     B.querySelector('#jBack').onclick = e => { e.preventDefault(); history.replaceState(null, '', '#ber/jegyzekek'); viewJegyzekek(); };
@@ -218,7 +238,7 @@ async function pageBer(main) {
       b.querySelector('.caret').textContent = tr.hidden ? '▸' : '▾'; b.setAttribute('aria-expanded', String(!tr.hidden));
     });
     const pay = async (ids, on) => {
-      try { await api('/ber/kifizet', { method: 'POST', body: { futas_id: id, tetel_ids: ids, kifizetve: on } }); toast(on ? 'Kifizetve.' : 'Visszavonva.'); openJegyzek(id); }
+      try { const r = await api('/ber/kifizet', { method: 'POST', body: { futas_id: id, tetel_ids: ids, kifizetve: on } }); toast(on ? `Kifizetve. Kassza: ${BER.ft(r.egyenleg)}` : 'Visszavonva.', on && r.egyenleg < 0 ? 'warn' : 'ok'); refreshConf(); openJegyzek(id); }
       catch (e) { toast(e.message, 'err'); openJegyzek(id); }
     };
     B.querySelectorAll('[data-pay]').forEach(cb => cb.onchange = () => pay([cb.dataset.pay], cb.checked));
@@ -252,12 +272,77 @@ async function pageBer(main) {
     });
     B.querySelector('#jCsv').onclick = () => {
       const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const lines = [['Bérjegyzék', 'Időszak', 'Dolgozó', 'Beosztás', 'Alap', 'Pótlék', 'Bónusz', 'Korrekció', 'Korrekció oka', 'Végösszeg', 'Kifizetve', 'Kifizette', 'Kifizetés ideje'].map(q).join(';')];
-      for (const t of f.tetelek) lines.push([f.szam, `${f.datum_tol} – ${f.datum_ig}`, t.nev, t.beosztas, t.alap, t.potlek, t.bonusz, t.korrekcio, t.korrekcio_ok, t.osszeg, t.kifizetve ? 'igen' : 'nem', t.kifizetve_by, t.kifizetve_at ? fmt.dt(t.kifizetve_at) : ''].map(q).join(';'));
+      const lines = [[`${f.ceg.nev}${f.ceg.adoszam ? ' – adószám: ' + f.ceg.adoszam : ''}`].map(q).join(';'),
+        ['Bérjegyzék', 'Időszak', 'Dolgozó', 'Beosztás', 'Alap', 'Pótlék', 'Bónusz', 'Korrekció', 'Korrekció oka', 'Bruttó', 'Adó', 'Nettó', 'Kifizetve', 'Kifizette', 'Kifizetés ideje'].map(q).join(';')];
+      for (const t of f.tetelek) lines.push([f.szam, `${f.datum_tol} – ${f.datum_ig}`, t.nev, t.beosztas, t.alap, t.potlek, t.bonusz, t.korrekcio, t.korrekcio_ok, t.osszeg, t.ado || 0, t.netto ?? t.osszeg, t.kifizetve ? 'igen' : 'nem', t.kifizetve_by, t.kifizetve_at ? fmt.dt(t.kifizetve_at) : ''].map(q).join(';'));
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }));
       a.download = `${f.szam}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
     };
+  }
+
+  // ── Cég és kassza ───────────────────────────────────────────────
+  async function viewCeg() {
+    body().innerHTML = '<div class="skeleton"></div>';
+    let d;
+    try { d = await api('/ceg'); } catch (e) { body().innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    const admin = USER.isAdmin, dis = admin ? '' : 'disabled', c = d.ceg;
+    const TIP = { bevetel: ['approved', 'Bevétel'], kiadas: ['rejected', 'Kiadás'], toke: ['blue', 'Tőkebefizetés'], korrekcio: ['', 'Korrekció'], ber: ['pending', 'Bérfizetés'] };
+    const naplo = [...d.tetelek.map(t => ({ ...t, kezi: true })), ...d.berek.map(b => ({ id: b.id, tipus: 'ber', osszeg: -b.osszeg, leiras: `${b.szam} (${BER.hu(b.datum_tol)} – ${BER.hu(b.datum_ig)}), ${b.db} fő`, ido: b.ido, ref: b.id }))].sort((a, b) => b.ido - a.ido);
+    body().innerHTML = `
+      <div class="stats">
+        <div class="stat"><b class="${d.egyenleg < 0 ? 'neg' : ''}">${BER.ft(d.egyenleg)}</b><span>kassza egyenlege</span></div>
+        <div class="stat"><b>${BER.ft(d.bevetel)}</b><span>bevétel összesen</span><small>tőke: ${BER.ft(d.toke)}</small></div>
+        <div class="stat"><b>${BER.ft(d.berre_kifizetve)}</b><span>bérekre kifizetve</span><small>${d.berfizetesek ? `${d.berfizetesek} kifizetés` : 'még nem volt bérfizetés'}</small></div>
+        <div class="stat"><b>${BER.ft(d.egyeb_kiadas)}</b><span>egyéb kiadás</span></div>
+      </div>
+      <div class="cards" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))">
+        <section class="panel"><h3>Alapadatok</h3>
+          <form class="form" id="cegForm">
+            <label>Cégnév<input name="nev" value="${esc(c.nev)}" maxlength="80" ${dis}></label>
+            <div class="row"><label>Adószám<input name="adoszam" value="${esc(c.adoszam)}" maxlength="30" placeholder="HU12345678" ${dis}></label>
+              <label>Alapítva<input name="alapitva" type="date" value="${esc(c.alapitva)}" ${dis}></label></div>
+            <label>Cím<input name="cim" value="${esc(c.cim)}" maxlength="120" placeholder="pl. Alkotmány utca" ${dis}></label>
+            <div class="row"><label>Adózási forma<select name="adozasi_forma" ${dis}><option value="MENTES" ${c.adozasi_forma === 'MENTES' ? 'selected' : ''}>Mentes</option><option value="ADOZO" ${c.adozasi_forma === 'ADOZO' ? 'selected' : ''}>Adózó</option></select></label>
+              <label>Levont adó a bérből (%)<input name="ado_szazalek" type="number" step="0.5" min="0" max="100" value="${c.ado_szazalek}" ${c.adozasi_forma === 'MENTES' || !admin ? 'disabled' : ''}></label></div>
+            <p class="small muted">Mentes cégnél a bruttó = nettó. Adózónál a bérjegyzékben külön látszik a levont adó és a kézhez kapott nettó.</p>
+            ${admin ? '<div class="form-actions"><button class="btn">Mentés</button></div>' : ''}
+          </form></section>
+        <section class="panel"><h3>Könyvelés a kasszába</h3>
+          ${admin ? `<form class="form" id="kForm">
+            <div class="row"><label>Típus<select name="tipus"><option value="bevetel">Bevétel</option><option value="kiadas">Kiadás</option><option value="toke">Tőkebefizetés</option><option value="korrekcio">Korrekció (±)</option></select></label>
+              <label>Összeg (Ft)<input name="osszeg" type="number" step="100" required placeholder="50000"></label></div>
+            <label>Leírás<input name="leiras" required maxlength="200" placeholder="pl. Önkormányzati megbízás – hóeltakarítás"></label>
+            <div class="form-actions"><button class="btn">Könyvelés</button></div></form>` : '<p class="muted">A kasszába csak admin könyvelhet.</p>'}
+          <p class="small muted">A bérfizetéseket nem kell beírni: amikor egy bérjegyzékben kipipálod a kifizetést, a rendszer automatikusan levonja a kasszából.</p>
+        </section>
+      </div>
+      <h3 style="margin-top:22px">Kassza napló</h3>
+      ${naplo.length ? `<div class="sheet-wrap"><table class="sheet"><thead><tr><th>Időpont</th><th>Típus</th><th>Leírás</th><th class="num">Összeg</th><th>Ki</th><th></th></tr></thead><tbody>
+        ${naplo.map(t => { const [cl, lb] = TIP[t.tipus] || ['', t.tipus]; return `<tr>
+          <td><div class="cell small">${fmt.dt(t.ido)}</div></td><td><div class="cell"><span class="badge ${cl}">${lb}</span></div></td>
+          <td><div class="cell">${t.ref ? `<a href="#ber/jegyzekek/${t.ref}">${esc(t.leiras)}</a>` : esc(t.leiras)}</div></td>
+          <td class="num"><div class="cell num"><b class="${t.osszeg < 0 ? 'neg' : 'pos'}">${t.osszeg > 0 ? '+' : ''}${BER.ft(t.osszeg)}</b></div></td>
+          <td><div class="cell small">${esc(t.letrehozta_nev || '')}</div></td>
+          <td>${t.kezi && admin ? `<button class="btn ghost sm" data-kdel="${t.id}" aria-label="Tétel törlése">🗑</button>` : ''}</td></tr>`; }).join('')}
+      </tbody></table></div>` : '<div class="empty">Még nincs tétel a kasszában. Könyveld be a cég tőkéjét vagy az első bevételt.</div>'}`;
+    const B = body();
+    const cf = B.querySelector('#cegForm');
+    cf.adozasi_forma.onchange = () => { cf.ado_szazalek.disabled = cf.adozasi_forma.value === 'MENTES' || !admin; if (cf.adozasi_forma.value === 'MENTES') cf.ado_szazalek.value = 0; };
+    if (admin) cf.onsubmit = async e => {
+      e.preventDefault();
+      const body2 = Object.fromEntries(new FormData(cf));
+      try { await api('/ceg', { method: 'POST', body: body2 }); toast('Cégadatok mentve.'); await refreshConf(); viewCeg(); } catch (err) { toast(err.message, 'err'); }
+    };
+    B.querySelector('#kForm')?.addEventListener('submit', async e => {
+      e.preventDefault();
+      try { const r = await api('/kassza', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); toast(`Könyvelve. Egyenleg: ${BER.ft(r.egyenleg)}`); await refreshConf(); viewCeg(); }
+      catch (err) { toast(err.message, 'err'); }
+    });
+    B.querySelectorAll('[data-kdel]').forEach(b => b.onclick = async () => {
+      if (!confirm('Törlöd ezt a kassza tételt?')) return;
+      try { await api('/kassza/torles', { method: 'POST', body: { id: b.dataset.kdel } }); await refreshConf(); viewCeg(); } catch (err) { toast(err.message, 'err'); }
+    });
   }
 
   // ── Szabályok ───────────────────────────────────────────────────
@@ -348,25 +433,25 @@ async function pageFizetes(main) {
   let d;
   try { d = await api('/ber/sajat'); } catch (e) { document.getElementById('fzBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   const b = d.becsles;
-  const paid = d.jegyzekek.filter(j => j.kifizetve).reduce((a, j) => a + j.osszeg, 0);
+  const paid = d.jegyzekek.filter(j => j.kifizetve).reduce((a, j) => a + j.netto, 0);
   const waiting = d.jegyzekek.filter(j => !j.kifizetve);
   document.getElementById('fzBody').innerHTML = `
     <div class="cards">
       <section class="panel ber-now"><h3>Ebben az időszakban eddig</h3><p class="muted small">${BER.hu(d.idoszak.from)} – ${BER.hu(d.idoszak.to)} · becslés, a végleges összeget a vezetőség rögzíti</p>
-        <div class="big">${BER.ft(b?.osszeg || 0)}</div>
+        <div class="big">${BER.ft(b?.netto ?? b?.osszeg ?? 0)}</div>${b?.ado ? `<p class="small muted">bruttó ${BER.ft(b.osszeg)}, ebből ${d.ceg.ado_szazalek}% adó</p>` : ''}
         ${d.jegyzekek.some(j => j.datum_tol <= d.idoszak.to && j.datum_ig >= d.idoszak.from) ? '<p class="small muted">ℹ Erre az időszakra már készült bérjegyzék – a végleges összeg lent, a Korábbi bérjegyzékeim között látszik.</p>' : ''}
         ${b && b.tetelek.length ? BER.breakdown(b) : '<p class="muted">Még nincs elszámolható munkád ebben az időszakban. Írd meg a szolgálati naplódat a munka végén!</p>'}
       </section>
-      <section class="panel"><h3>Mi után mennyi jár?</h3>
+      <section class="panel"><h3>Mi után mennyi jár?</h3><p class="small muted">Munkáltató: ${esc(d.ceg.nev)}${d.ceg.adoszam ? ` · adószám ${esc(d.ceg.adoszam)}` : ''} · ${d.ceg.adozasi_forma === 'MENTES' ? 'adómentes kifizetés' : `${d.ceg.ado_szazalek}% adólevonás`}</p>
         <ul class="ber-rulelist">${d.alapfizetes ? `<li>🧾 Alapfizetés: <b>${BER.ft(d.alapfizetes)}</b> / időszak</li>` : ''}${d.szabalyok.map(r => `<li>${r.tipus === 'alap' ? '🧾' : '⭐'} ${esc(r.nev)}: <b>${BER.ft(r.ertek)}</b> / ${esc(r.egyseg)}${r.max ? ` <span class="muted">(legfeljebb ${r.max})</span>` : ''}${r.kuszob ? ` <span class="muted">(legalább ${r.kuszob} után)</span>` : ''}</li>`).join('')}</ul>
-        <div class="stats" style="margin:14px 0 0"><div class="stat"><b>${BER.ft(paid)}</b><span>eddig kifizetve</span></div><div class="stat"><b>${BER.ft(waiting.reduce((a, j) => a + j.osszeg, 0))}</b><span>kifizetésre vár</span></div></div>
+        <div class="stats" style="margin:14px 0 0"><div class="stat"><b>${BER.ft(paid)}</b><span>eddig kifizetve</span></div><div class="stat"><b>${BER.ft(waiting.reduce((a, j) => a + j.netto, 0))}</b><span>kifizetésre vár</span></div></div>
       </section>
     </div>
     <h3 style="margin-top:22px">Korábbi bérjegyzékeim</h3>
     ${d.jegyzekek.length ? `<div class="sheet-wrap"><table class="sheet ber-table"><thead><tr><th>Időszak</th><th class="num">Alap</th><th class="num">Bónusz</th><th class="num">Korrekció</th><th class="num">Összeg</th><th>Állapot</th></tr></thead><tbody>
       ${d.jegyzekek.map((j, i) => `<tr class="ber-row"><td><button type="button" class="ber-name" data-open="${i}"><span class="caret">▸</span> <b>${BER.hu(j.datum_tol)} – ${BER.hu(j.datum_ig)}</b><small>${esc(j.szam)}</small></button></td>
         <td class="num"><div class="cell num">${BER.ft(j.alap + j.potlek)}</div></td><td class="num"><div class="cell num">${BER.ft(j.bonusz)}</div></td><td class="num"><div class="cell num">${j.korrekcio ? BER.ft(j.korrekcio) : '–'}</div></td>
-        <td class="num"><div class="cell num"><b>${BER.ft(j.osszeg)}</b></div></td>
+        <td class="num"><div class="cell num"><b>${BER.ft(j.netto)}</b>${j.ado ? `<small class="muted" style="display:block">bruttó ${BER.ft(j.osszeg)}</small>` : ''}</div></td>
         <td><div class="cell">${j.kifizetve ? `<span class="badge approved">Kifizetve</span>&nbsp;<small class="muted">${fmt.dt(j.kifizetve_at)}</small>` : '<span class="badge pending">Kifizetésre vár</span>'}</div></td></tr>
         <tr class="ber-detail" data-d="${i}" hidden><td colspan="6">${BER.breakdown(j)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Még nincs rögzített bérjegyzéked.</div>'}`;
   main.querySelectorAll('[data-open]').forEach(btn => btn.onclick = () => {

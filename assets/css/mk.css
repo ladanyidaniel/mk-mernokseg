@@ -368,3 +368,9 @@ tr.clickable:hover td, tr.clickable:focus-visible td { background: var(--surface
 .ber-rulelist { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 6px; }
 .ber-table .cell-in::placeholder { opacity: .55; }
 .ber-table input.cell-in { min-width: 110px; }
+.ber-ceg { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 10px 16px; margin: -6px 0 18px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--beton-3); font-size: .9rem; }
+.ber-ceg:empty { display: none; }
+.neg { color: #ff8a8d; }
+.pos { color: #4ade80; }
+[data-theme="light"] .neg { color: #b4232a; }
+[data-theme="light"] .pos { color: #15803d; }
