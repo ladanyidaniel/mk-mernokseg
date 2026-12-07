@@ -3692,6 +3692,8 @@ const DC_CSATORNAK = {
   projektek: { nev: 'Projektek', head: '📁  Projektek' }, feladatok: { nev: 'Feladatok', head: '🛠️  Feladatok' }, palyazatok: { nev: 'Pályázatok', head: '💡  Pályázatok' },
   eredmenyek: { nev: 'Eredmények', head: '🏆  Eredmények' }, tankolas: { nev: 'Tankolás', head: '⛽  Tankolás' }, jelentes: { nev: 'Jelentések', head: '📊  Jelentés' },
   muszaki: { nev: 'Műszaki', head: '🔧  Műszaki' }, log: { nev: 'Vezetőségi napló', head: '🗒️  Napló' },
+  engedelyek: { nev: 'Engedélyek', head: '🔑  Engedélyek' }, tarolo: { nev: 'Tároló', head: '🏪  Tároló' }, szabadsag: { nev: 'Szabadság', head: '🏖️  Szabadság' }, felmondas: { nev: 'Felmondás', head: '📤  Felmondás' },
+  lakossagi: { nev: 'Lakossági bejelentések', head: '📮  Lakossági bejelentés' }, jarmuvek: { nev: 'Járművek', head: '🚐  Járműpark' }, szolgalatban: { nev: 'Szolgálatban', head: '🦺  Szolgálat' },
 };
 
 function dcCsatornak(env) {
