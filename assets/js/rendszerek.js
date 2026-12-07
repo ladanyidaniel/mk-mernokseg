@@ -228,16 +228,26 @@ async function pageJarmuvek(main) {
   if (id) return jarmuReszlet(main, id);
   main.innerHTML = `<div class="page-head"><h2>🚐 Járművek</h2>${USER.isStaff ? '<div style="display:flex;gap:8px"><button class="btn ghost" id="jTip">Típusok</button><button class="btn" id="jNew">＋ Jármű</button></div>' : ''}</div>
     <p class="intro">A mérnökség járművei. Aki egy autó felelőse, az naplózza az útjait. Szolgálatba lépéskor is kiválaszthatod, melyikkel mész.</p>
+    <div class="toolbar"><input id="jQ" type="search" placeholder="Keresés rendszámra, típusra, felelősre…" style="max-width:320px"><select id="jK" style="width:auto"><option value="">Minden kategória</option></select><span class="small muted" id="jN"></span></div>
     <div class="wcards" id="jList"><div class="skeleton"></div></div>`;
   let D;
   try { D = await api('/jarmuvek'); } catch (err) { document.getElementById('jList').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
-  const list = [...D.jarmuvek].sort((a, b) => (b.felelos === USER.id) - (a.felelos === USER.id));
-  document.getElementById('jList').innerHTML = list.length ? list.map(j => `<a class="wcard" href="#jarmuvek/${j.id}" style="border-left-color:${j.allapot === 'aktiv' ? 'var(--zold)' : j.allapot === 'selejt' ? 'var(--beton-3)' : 'var(--kozut)'}">
+  const all = [...D.jarmuvek].sort((a, b) => (b.felelos === USER.id) - (a.felelos === USER.id) || String(a.tipus_nev).localeCompare(b.tipus_nev, 'hu') || a.rendszam.localeCompare(b.rendszam));
+  const kSel = document.getElementById('jK');
+  kSel.innerHTML += [...new Set(all.map(j => j.kategoria).filter(Boolean))].sort().map(k => `<option>${esc(k)}</option>`).join('');
+  const card = j => `<a class="wcard" href="#jarmuvek/${j.id}" style="border-left-color:${j.allapot === 'aktiv' ? 'var(--zold)' : j.allapot === 'selejt' ? 'var(--beton-3)' : 'var(--kozut)'}">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">${RZ.plate(j.rendszam)}<span class="small">${RZ.J_ALLAPOT[j.allapot] || ''}</span></div>
       <h4>${esc(j.tipus_nev || '?')}${j.evjarat ? ` <span class="muted" style="font-weight:500">(${j.evjarat})</span>` : ''}</h4>
       <div class="row2"><span>👤 ${j.felelos === USER.id ? '<b>Te</b>' : esc(j.felelos_nev || 'nincs felelőse')}</span><span>🧭 ${RZ.km(j.km)}</span></div>
-      ${j.vezeti ? `<div class="row2"><span class="badge approved">Úton: ${esc(j.vezeti)}</span></div>` : ''}</a>`).join('')
-    : `<div class="empty" style="grid-column:1/-1"><strong>Még nincs jármű felvéve.</strong>${USER.isStaff ? 'A „＋ Jármű” gombbal add hozzá: válaszd ki a típust, írd be a rendszámot és a felelőst.' : ''}</div>`;
+      ${j.vezeti ? `<div class="row2"><span class="badge approved">Úton: ${esc(j.vezeti)}</span></div>` : ''}</a>`;
+  const show = () => {
+    const q = document.getElementById('jQ').value.trim().toLowerCase().replace(/[\s-]/g, ''), k = kSel.value;
+    const list = all.filter(j => (!k || j.kategoria === k) && (!q || [j.rendszam, j.tipus_nev, j.felelos_nev].some(v => String(v || '').toLowerCase().replace(/[\s-]/g, '').includes(q))));
+    document.getElementById('jN').textContent = `${list.length} / ${all.length} jármű`;
+    document.getElementById('jList').innerHTML = list.length ? list.map(card).join('')
+      : `<div class="empty" style="grid-column:1/-1"><strong>${all.length ? 'Nincs találat.' : 'Még nincs jármű felvéve.'}</strong>${!all.length && USER.isStaff ? 'A „＋ Jármű” gombbal add hozzá: válaszd ki a típust, írd be a rendszámot és a felelőst.' : ''}</div>`;
+  };
+  document.getElementById('jQ').oninput = show; kSel.onchange = show; show();
   if (USER.isStaff) {
     document.getElementById('jNew').onclick = () => jarmuDialog(D, null, () => pageJarmuvek(main));
     document.getElementById('jTip').onclick = () => tipusDialog(D, () => pageJarmuvek(main));

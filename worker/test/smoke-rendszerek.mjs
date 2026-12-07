@@ -28,7 +28,7 @@ const png = new Blob([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYA
 // ── Járműpark ──
 await call('v', 'GET', '/jarmuvek', null, 403);
 let jp = await call('w', 'GET', '/jarmuvek');
-ok(jp.tipusok.length === 17 && jp.tipusok.find(t => t.modell_nev === '2020_Fiat_Ducato_MK')?.evjarat === 2020, '17 típus az rbxl-ből', jp.tipusok.slice(0, 2));
+ok(jp.tipusok.length === 18 && jp.jarmuvek.length === 62 && jp.jarmuvek.some(j => j.rendszam === 'NBA-528' && j.tipus_nev === 'Volkswagen Caddy') && jp.tipusok.find(t => t.modell_nev === '2020_Fiat_Ducato_MK')?.evjarat === 2020, '17 típus az rbxl-ből', jp.tipusok.slice(0, 2));
 const ducato = jp.tipusok.find(t => t.modell_nev === '2020_Fiat_Ducato_MK');
 await call('w', 'POST', '/jarmu', { tipus_id: ducato.id, rendszam: 'MKZ-001' }, 403);
 let n0 = logLen();
@@ -54,7 +54,7 @@ ok(jd.naplo.find(n => n.tipus === 'serules')?.kep_url, 'sérülés kép link');
 // ── Szolgálat ──
 n0 = logLen();
 let sz = await call('w', 'GET', '/szolgalat');
-ok(!sz.aktiv && sz.jarmuvek.length === 2 && sz.jarmuvek[0].rendszam === 'MKZ-001', 'saját jármű elöl', sz.jarmuvek);
+ok(!sz.aktiv && sz.jarmuvek.length === 64 && sz.jarmuvek[0].rendszam === 'MKZ-001', 'saját jármű elöl', sz.jarmuvek);
 await call('w', 'POST', '/szolgalat/be', { jarmu_id: j1.id });
 await call('w', 'POST', '/szolgalat/be', {}, 409);
 await call('k', 'POST', '/szolgalat/be', { jarmu_id: j1.id }, 409);
@@ -111,7 +111,7 @@ await call(null, 'POST', '/jatek/jarmu', { rendszam: 'XYZ-999', km: 80 }, 200, G
 jp = await call('w', 'GET', '/jarmuvek');
 ok(jp.jarmuvek.find(j => j.rendszam === 'XYZ-999').km === 80 && jp.jarmuvek.find(j => j.rendszam === 'XYZ-999').felelos === '3', 'km frissítés megtartja a felelőst');
 const gl = await call(null, 'POST', '/jatek/jarmu', { action: 'lista' }, 200, G);
-ok(gl.jarmuvek.length === 3, 'játék lekéri a listát', gl);
+ok(gl.jarmuvek.length === 65, 'játék lekéri a listát', gl);
 
 // ── Munkalapok ──
 await call('w', 'POST', '/munkalap', { cim: 'x' }, 403);
