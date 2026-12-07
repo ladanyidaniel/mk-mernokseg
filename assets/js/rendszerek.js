@@ -38,7 +38,7 @@ async function dutyWidget(el, onChange) {
   el.innerHTML = `<div class="duty ${a ? 'on' : ''}">
     <span class="lamp" aria-hidden="true"></span>
     <div>${a
-      ? `<div class="clock" id="dClock">${RZ.clock(Date.now() - a.kezdete)}</div><div class="sub">Szolgálatban ${fmt.time(a.kezdete)} óta${a.rendszam ? ` · ${RZ.plate(a.rendszam)} ${esc(a.jarmu_tipus || '')}` : ''}${a.forras === 'jatek' ? ' · 🎮 a játékból indítva' : ''}</div>`
+      ? `<div class="clock" id="dClock">${RZ.clock(Date.now() - a.kezdete)}</div><div class="sub">Szolgálatban ${fmt.time(a.kezdete)} óta${a.rendszam ? ` · ${RZ.plate(a.rendszam)} ${esc(a.jarmu_tipus || '')}` : ''}</div>`
       : `<b style="font-size:1.15rem">Nem vagy szolgálatban</b><div class="sub">Ezen a héten ${String(d.heti_ora).replace('.', ',')} órát dolgoztál. ${d.lista.length ? `Most ${d.lista.length} kolléga van bent.` : 'Most senki sincs bent.'}</div>`}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${a
       ? `<button class="btn red" id="dKi">Szolgálat vége</button>`
@@ -450,7 +450,6 @@ async function pageAdatlap(main) {
         <dt>Belépett az oldalra</dt><dd>${p.belepett ? fmt.date(p.belepett) : '—'}</dd>
         ${D.oszlopok.filter(c => p.extra[c.key]).map(c => `<dt>${esc(c.label)}</dt><dd>${esc(p.extra[c.key])}</dd>`).join('')}
         ${p.note ? `<dt>Vezetői jegyzet</dt><dd>${esc(p.note)}</dd>` : ''}
-        <dt>Roblox ID</dt><dd>${D.sajat || D.staff ? `<form id="rbF" style="display:flex;gap:6px"><input name="roblox_id" value="${esc(p.roblox_id || '')}" inputmode="numeric" placeholder="pl. 123456789" style="max-width:180px"><button class="btn sm ghost">Mentés</button></form><span class="small muted">A játékbeli szolgálatba lépéshez és a járművekhez kell. A roblox.com profilod linkjében látod.</span>` : esc(p.roblox_id || '—')}</dd>
       </dl></section>
       <section class="panel"><h3>Munkalapok</h3><div class="mini">${D.munkalapok.length ? D.munkalapok.map(m => `<a href="#munkalapok/${m.id}"><span>🛠️</span><span><span class="t">${esc(m.cim)}</span><br><span class="small muted">${esc(m.szam)}</span></span><span class="badge st st-${m.allapot}" style="margin-left:auto">${ML[m.allapot] || m.allapot}</span></a>`).join('') : '<p class="muted" style="margin:0">Nincs munkalap.</p>'}</div></section>
       <section class="panel"><h3>Járművek és képzések</h3><div class="mini">
@@ -462,7 +461,6 @@ async function pageAdatlap(main) {
     </div>`;
   const reload = () => pageAdatlap(main);
   document.getElementById('aPick')?.addEventListener('change', e => { location.hash = '#adatlap/' + e.target.value; });
-  document.getElementById('rbF')?.addEventListener('submit', ev => { ev.preventDefault(); RZ.busy(ev.target.querySelector('.btn'), async () => { await api('/adatlap/roblox', { method: 'POST', body: { id, roblox_id: ev.target.roblox_id.value } }); toast('Mentve.'); }); });
   document.getElementById('aSz').onclick = e => { const d = e.target.closest('[data-del]')?.dataset.del; if (d && confirm('Törlöd a bejegyzést?')) RZ.busy(e.target, async () => { await api('/szemelyzeti', { method: 'POST', body: { id: d, torol: true } }); reload(); }); };
   document.getElementById('aNew')?.addEventListener('click', () => {
     openDialog('Személyzeti bejegyzés', `<form class="form" id="szF"><div class="row"><div class="field"><label>Típus</label><select name="tipus">${Object.entries(D.tipusok).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div><div class="field"><label>Tárgy *</label><input name="cim" required maxlength="150"></div></div>
