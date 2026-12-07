@@ -3821,7 +3821,7 @@ export default {
     } catch (err) {
       const status = err instanceof HttpError ? err.status : 500;
       if (status === 500) console.error(err);
-      const body = { error: status === 500 ? 'Szerverhiba, próbáld újra.' : err.message };
+      const body = { error: status === 500 ? `Szerverhiba, próbáld újra. (${clip(String(err?.message || err), 160)})` : err.message };
       return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers } });
     }
   },
