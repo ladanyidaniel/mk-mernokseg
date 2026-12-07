@@ -340,6 +340,10 @@ async function initDB(env) {
     `CREATE TABLE IF NOT EXISTS inventory_items (id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT, unit TEXT, qty REAL DEFAULT 0, min_qty REAL DEFAULT 0, note TEXT, created_at INTEGER, updated_at INTEGER)`,
     `CREATE TABLE IF NOT EXISTS inventory_log (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT, item_name TEXT, type TEXT, amount REAL, qty_after REAL, user_id TEXT, username TEXT, note TEXT, created_at INTEGER)`,
     `CREATE INDEX IF NOT EXISTS idx_invlog_item ON inventory_log(item_id, created_at)`,
+    `CREATE TABLE IF NOT EXISTS ber_futasok (id TEXT PRIMARY KEY, szam TEXT, datum_tol TEXT, datum_ig TEXT, allapot TEXT DEFAULT 'nyitott', osszesen INTEGER DEFAULT 0, letszam INTEGER DEFAULT 0, megjegyzes TEXT, beallitas TEXT, letrehozta TEXT, letrehozta_nev TEXT, letrehozva INTEGER, lezarva INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS ber_tetelek (id TEXT PRIMARY KEY, futas_id TEXT, discord_id TEXT, nev TEXT, beosztas TEXT, alap INTEGER, potlek INTEGER, bonusz INTEGER, korrekcio INTEGER DEFAULT 0, korrekcio_ok TEXT, osszeg INTEGER, reszletek TEXT, kifizetve INTEGER DEFAULT 0, kifizetve_at INTEGER, kifizetve_by TEXT, ertesitve INTEGER DEFAULT 0)`,
+    `CREATE INDEX IF NOT EXISTS idx_bert_futas ON ber_tetelek(futas_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_bert_user ON ber_tetelek(discord_id)`,
     `CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, number TEXT, title TEXT, data TEXT, created_by TEXT, created_by_name TEXT, created_at INTEGER, updated_at INTEGER, updated_by TEXT, deleted INTEGER DEFAULT 0, discord_message_id TEXT)`,
   ];
   await env.DB.batch(stmts.map(s => env.DB.prepare(s)));
@@ -1358,7 +1362,8 @@ const DEFAULT_SETTINGS = {
   radio_list: '1',
   radio_msg_id: '',
   roster_columns: '[]',
-  terv_katalogus: '',   // forgalomtechnikai tervező: {"tiltott":[...], "sebessegek":[...]} – üres = alapértelmezés
+  terv_katalogus: '',
+  ber: '',             // bérszámfejtés beállításai (JSON), üres = alapértelmezés   // forgalomtechnikai tervező: {"tiltott":[...], "sebessegek":[...]} – üres = alapértelmezés
   position_roles: '', // üres = automatikus felismerés a rang-elválasztók alapján
   qual_roles: '',
   roles_cache: '[]',
@@ -2162,6 +2167,370 @@ async function handleTervDiscord(req, env) {
   return { ok: true };
 }
 
+// ======================================================================
+//  Bérszámfejtés
+// ======================================================================
+const BER_FORRASOK = {
+  szolgalati_ora: { nev: 'Szolgálati idő (szolgálati napló)', egyseg: 'óra' },
+  post: { nev: 'Beküldött bejegyzés', egyseg: 'db' },
+  esemeny: { nev: 'Részvétel eseményen', egyseg: 'db' },
+  ticket: { nev: 'Kezelt (lezárt) ticket', egyseg: 'db' },
+  projekt: { nev: 'Projektben való részvétel', egyseg: 'projekt' },
+};
+const BER_ALAP = {
+  idoszak: 'het',
+  alapfizetes: 0,
+  alap_min_ora: 0,
+  max_ora_bejegyzes: 12,
+  kerekites: 15,
+  potlek: {},
+  szabalyok: [
+    { id: 'ora', nev: 'Szolgálati óra', forras: 'szolgalati_ora', ertek: 3000, tipus: 'alap', aktiv: true },
+    { id: 'jelentes', nev: 'Jelentés', forras: 'post', kind: 'jelentes', ertek: 1000, tipus: 'bonusz', aktiv: true },
+    { id: 'otlet', nev: 'Elfogadott ötlet', forras: 'post', kind: 'palyazat', csak_elfogadott: true, ertek: 2000, tipus: 'bonusz', aktiv: true },
+  ],
+};
+
+function berCfg(s) {
+  let c = {};
+  try { c = JSON.parse(s.ber || '{}') || {}; } catch {}
+  return { ...BER_ALAP, ...c, potlek: c.potlek || {}, szabalyok: Array.isArray(c.szabalyok) ? c.szabalyok : BER_ALAP.szabalyok };
+}
+
+function cleanBerCfg(b) {
+  const num = (v, min, max, def) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def; };
+  const out = {
+    idoszak: ['het', 'ket_het', 'honap'].includes(b.idoszak) ? b.idoszak : 'het',
+    alapfizetes: num(b.alapfizetes, 0, 100000000, 0),
+    alap_min_ora: num(b.alap_min_ora, 0, 1000, 0),
+    max_ora_bejegyzes: num(b.max_ora_bejegyzes, 1, 48, 12),
+    kerekites: [1, 5, 10, 15, 30, 60].includes(Number(b.kerekites)) ? Number(b.kerekites) : 15,
+    potlek: {},
+    szabalyok: [],
+  };
+  for (const [k, v] of Object.entries(b.potlek || {})) if (/^\d{1,25}$/.test(k)) { const n = num(v, -100, 1000, 0); if (n) out.potlek[k] = n; }
+  const ids = new Set();
+  for (const r of (Array.isArray(b.szabalyok) ? b.szabalyok : []).slice(0, 40)) {
+    if (!BER_FORRASOK[r.forras]) fail(400, 'Ismeretlen bónuszforrás.');
+    if (r.forras === 'post' && !KINDS[r.kind]) fail(400, 'Ismeretlen bejegyzéstípus a szabályban.');
+    let id = String(r.id || '').replace(/[^a-z0-9_]/gi, '').slice(0, 30) || 'sz' + Math.random().toString(36).slice(2, 8);
+    while (ids.has(id)) id += '_';
+    ids.add(id);
+    out.szabalyok.push({
+      id, nev: clip(String(r.nev || BER_FORRASOK[r.forras].nev).trim(), 60) || BER_FORRASOK[r.forras].nev,
+      forras: r.forras, kind: r.forras === 'post' ? r.kind : undefined,
+      csak_elfogadott: !!r.csak_elfogadott, ertek: num(r.ertek, 0, 10000000, 0),
+      tipus: r.tipus === 'alap' ? 'alap' : 'bonusz', aktiv: r.aktiv !== false,
+      max: num(r.max, 0, 100000, 0), kuszob: num(r.kuszob, 0, 100000, 0),
+    });
+  }
+  return out;
+}
+
+// Európa/Budapest időzóna: 'ÉÉÉÉ-HH-NN' nap kezdete milliszekundumban
+function bpOffset(ms) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Budapest', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    .formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000;
+}
+function bpDayStart(ymd) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const g = Date.UTC(y, m - 1, d);
+  return g - bpOffset(g - bpOffset(g));
+}
+const ymdOk = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
+const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+
+async function berSzemelyek(env) {
+  const { results } = await env.DB.prepare(`SELECT u.id, u.discord_username, u.is_admin, u.is_supervisor, u.is_worker, r.rp_name, r.display_name, r.position, r.position_role, r.callsign
+    FROM users u LEFT JOIN roster r ON r.discord_id = u.id WHERE u.is_worker = 1 OR u.is_supervisor = 1 OR u.is_admin = 1`).all();
+  return results;
+}
+
+/** A bér kiszámítása egy időszakra. from/to: 'ÉÉÉÉ-HH-NN', mindkettő benne van. */
+async function berSzamitas(env, cfg, from, to, onlyUser) {
+  const t0 = bpDayStart(from), t1 = bpDayStart(addDays(to, 1));
+  const now = Date.now();
+  let people = await berSzemelyek(env);
+  if (onlyUser) people = people.filter(p => p.id === onlyUser);
+  const rows = new Map(people.map(p => [p.id, {
+    discord_id: p.id, username: p.discord_username, nev: p.rp_name || p.display_name || p.discord_username,
+    beosztas: p.position || '', position_role: p.position_role || '', callsign: p.callsign || '',
+    tetelek: [], alap: 0, potlek: 0, bonusz: 0, osszeg: 0, orak: 0, figyelmeztetes: [],
+  }]));
+  const rules = cfg.szabalyok.filter(r => r.aktiv);
+  const kinds = [...new Set(rules.filter(r => r.forras === 'post').map(r => r.kind).concat(rules.some(r => r.forras === 'szolgalati_ora') ? ['szolgalati'] : []))];
+
+  // bejegyzések (a szolgálati naplóhoz kicsit tágabb ablak, mert a kezdete dönt)
+  const posts = kinds.length ? (await env.DB.prepare(`SELECT id, kind, user_id, title, data, status, created_at FROM posts WHERE kind IN (${kinds.map((_, i) => '?' + (i + 3)).join(',')}) AND created_at >= ?1 AND created_at < ?2`)
+    .bind(t0 - 3 * 864e5, t1 + 7 * 864e5, ...kinds).all()).results : [];
+  const byKindUser = {};
+  for (const p of posts) {
+    if (!rows.has(p.user_id)) continue;
+    let d = {}; try { d = JSON.parse(p.data || '{}'); } catch {}
+    p.d = d;
+    if (p.kind === 'szolgalati') {
+      const day = String(d.kezdete || '').slice(0, 10);
+      if (!(day >= from && day <= to)) continue;
+    } else if (!(p.created_at >= t0 && p.created_at < t1)) continue;
+    ((byKindUser[p.kind] ||= {})[p.user_id] ||= []).push(p);
+  }
+
+  // szolgálati órák: átfedések kiszűrése, felső korlát, kerekítés
+  const oraUser = {};
+  for (const [uid, list] of Object.entries(byKindUser.szolgalati || {})) {
+    const iv = list.map(p => ({ p, a: Date.parse(p.d.kezdete + ':00Z'), b: Date.parse(p.d.vege + ':00Z') })).filter(x => x.a && x.b).sort((x, y) => x.a - y.a);
+    let lastEnd = -Infinity, total = 0;
+    const det = [];
+    for (const x of iv) {
+      let a = Math.max(x.a, lastEnd), b = x.b, jel = '';
+      if (x.a < lastEnd) jel = 'átfedés egy másik bejegyzéssel – csak a nem átfedő részt számoltam';
+      let min = Math.max(0, (b - a) / 6e4);
+      if (min > cfg.max_ora_bejegyzes * 60) { min = cfg.max_ora_bejegyzes * 60; jel = `több mint ${cfg.max_ora_bejegyzes} óra – ${cfg.max_ora_bejegyzes} órával számoltam`; }
+      min = Math.round(min / cfg.kerekites) * cfg.kerekites;
+      lastEnd = Math.max(lastEnd, x.b);
+      total += min;
+      det.push({ id: x.p.id, cim: `${x.p.d.kezdete.replace('T', ' ')} → ${String(x.p.d.vege).replace('T', ' ')}`, mennyiseg: Math.round(min / 60 * 100) / 100, jel });
+      if (jel) rows.get(uid).figyelmeztetes.push(`Szolgálati napló (${x.p.d.kezdete.slice(0, 10)}): ${jel}`);
+    }
+    oraUser[uid] = { ora: Math.round(total / 60 * 100) / 100, det };
+  }
+
+  const kozos = {};
+  if (rules.some(r => r.forras === 'esemeny')) {
+    const { results } = await env.DB.prepare(`SELECT b.user_id, e.id, e.title, e.start_time FROM bookings b JOIN events e ON e.id = b.event_id WHERE e.start_time >= ?1 AND e.start_time < ?2 AND e.start_time <= ?3`).bind(t0, t1, now).all();
+    kozos.esemeny = results;
+  }
+  if (rules.some(r => r.forras === 'ticket')) {
+    const { results } = await env.DB.prepare(`SELECT id, subject, claimed_by, closed_at FROM tickets WHERE status = 'closed' AND closed_at >= ?1 AND closed_at < ?2`).bind(t0, t1).all();
+    kozos.ticket = results;
+  }
+  if (rules.some(r => r.forras === 'projekt')) {
+    const { results } = await env.DB.prepare(`SELECT t.user_id, p.id, p.name FROM projekt_tagok t JOIN projektek p ON p.id = t.project_id`).all();
+    kozos.projekt = results;
+  }
+
+  for (const row of rows.values()) {
+    const uid = row.discord_id;
+    row.orak = oraUser[uid]?.ora || 0;
+    for (const r of rules) {
+      let det = [];
+      if (r.forras === 'szolgalati_ora') det = oraUser[uid]?.det || [];
+      else if (r.forras === 'post') det = (byKindUser[r.kind]?.[uid] || []).filter(p => !r.csak_elfogadott || p.status === 'approved')
+        .map(p => ({ id: p.id, cim: p.title || KINDS[p.kind].label, mennyiseg: 1, ido: p.created_at }));
+      else if (r.forras === 'esemeny') det = (kozos.esemeny || []).filter(x => x.user_id === uid).map(x => ({ id: x.id, cim: x.title, mennyiseg: 1, ido: x.start_time }));
+      else if (r.forras === 'ticket') det = (kozos.ticket || []).filter(x => x.claimed_by === uid).map(x => ({ id: x.id, cim: x.subject, mennyiseg: 1, ido: x.closed_at }));
+      else if (r.forras === 'projekt') det = (kozos.projekt || []).filter(x => x.user_id === uid).map(x => ({ id: x.id, cim: x.name, mennyiseg: 1 }));
+      let menny = r.forras === 'szolgalati_ora' ? (oraUser[uid]?.ora || 0) : det.length;
+      if (!menny) continue;
+      let megj = '';
+      if (r.kuszob && menny < r.kuszob) { row.tetelek.push({ szabaly: r.id, nev: r.nev, tipus: r.tipus, mennyiseg: menny, egyseg: BER_FORRASOK[r.forras].egyseg, egysegar: r.ertek, osszeg: 0, megj: `a küszöb ${r.kuszob} ${BER_FORRASOK[r.forras].egyseg}`, reszletek: det.slice(0, 60) }); continue; }
+      if (r.max && menny > r.max) { megj = `legfeljebb ${r.max} ${BER_FORRASOK[r.forras].egyseg} számít`; menny = r.max; }
+      const osszeg = Math.round(menny * r.ertek);
+      row.tetelek.push({ szabaly: r.id, nev: r.nev, tipus: r.tipus, mennyiseg: menny, egyseg: BER_FORRASOK[r.forras].egyseg, egysegar: r.ertek, osszeg, megj, reszletek: det.slice(0, 60) });
+      row[r.tipus === 'alap' ? 'alap' : 'bonusz'] += osszeg;
+    }
+    const aktiv = row.tetelek.length > 0;
+    if (cfg.alapfizetes && aktiv && row.orak >= cfg.alap_min_ora) {
+      row.tetelek.unshift({ szabaly: '_alap', nev: 'Alapfizetés', tipus: 'alap', mennyiseg: 1, egyseg: 'időszak', egysegar: cfg.alapfizetes, osszeg: cfg.alapfizetes, reszletek: [] });
+      row.alap += cfg.alapfizetes;
+    }
+    const pct = cfg.potlek[row.position_role] || 0;
+    if (pct && row.alap) row.potlek = Math.round(row.alap * pct / 100);
+    row.potlek_szazalek = pct;
+    row.osszeg = row.alap + row.potlek + row.bonusz;
+  }
+  const list = [...rows.values()].sort((a, b) => b.osszeg - a.osszeg || a.nev.localeCompare(b.nev, 'hu'));
+  return { from, to, sorok: list, osszesen: list.reduce((a, r) => a + r.osszeg, 0) };
+}
+
+function periodDefault(cfg, ref = Date.now()) {
+  const today = new Date(ref + bpOffset(ref)).toISOString().slice(0, 10);
+  const dow = (new Date(today + 'T00:00:00Z').getUTCDay() + 6) % 7;
+  if (cfg.idoszak === 'honap') return { from: today.slice(0, 8) + '01', to: addDays(new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7), 1)).toISOString().slice(0, 10), -1) };
+  const from = addDays(today, -dow);
+  return { from, to: addDays(from, cfg.idoszak === 'ket_het' ? 13 : 6) };
+}
+
+async function handleBerBeallitas(req, env) {
+  await requireStaff(req, env);
+  const s = await getSettings(env);
+  const g = roleGroups(s);
+  return { cfg: berCfg(s), forrasok: BER_FORRASOK, kinds: Object.fromEntries(Object.entries(KINDS).filter(([, d]) => d.group !== 'feed' && d.group !== 'archiv').map(([k, d]) => [k, { label: d.label, status: !!d.status }])), positionRoles: g.positionRoles, alap_idoszak: periodDefault(berCfg(s)) };
+}
+
+async function handleBerBeallitasSet(req, env) {
+  const user = await requireUser(req, env);
+  if (!user.isAdmin) fail(403, 'A bérszabályokat csak admin módosíthatja.');
+  const cfg = cleanBerCfg(await req.json());
+  await setSettings(env, { ber: JSON.stringify(cfg) });
+  return { ok: true, cfg };
+}
+
+function readPeriod(url) {
+  const from = url.searchParams.get('from'), to = url.searchParams.get('to');
+  if (!ymdOk(from) || !ymdOk(to) || to < from) fail(400, 'Érvénytelen időszak.');
+  if ((Date.parse(to) - Date.parse(from)) / 864e5 > 92) fail(400, 'Legfeljebb 3 hónapos időszakot lehet számolni.');
+  return { from, to };
+}
+
+async function berAtfedes(env, from, to, kiveve) {
+  const { results } = await env.DB.prepare(`SELECT id, szam, datum_tol, datum_ig FROM ber_futasok WHERE datum_tol <= ?2 AND datum_ig >= ?1 AND id != ?3`).bind(from, to, kiveve || '').all();
+  return results;
+}
+
+async function handleBerElonezet(req, env) {
+  await requireStaff(req, env);
+  const { from, to } = readPeriod(new URL(req.url));
+  const cfg = berCfg(await getSettings(env));
+  const r = await berSzamitas(env, cfg, from, to);
+  r.atfedes = await berAtfedes(env, from, to);
+  return r;
+}
+
+async function handleBerFutasCreate(req, env) {
+  const user = await requireStaff(req, env);
+  const b = await req.json();
+  if (!ymdOk(b.from) || !ymdOk(b.to) || b.to < b.from) fail(400, 'Érvénytelen időszak.');
+  const atf = await berAtfedes(env, b.from, b.to);
+  if (atf.length && !b.force) fail(409, `Erre az időszakra már van bérjegyzék: ${atf.map(x => x.szam).join(', ')}. Ha mégis rögzíted, jelöld be a „Mégis rögzítem” lehetőséget.`);
+  const cfg = berCfg(await getSettings(env));
+  const calc = await berSzamitas(env, cfg, b.from, b.to);
+  const kor = b.korrekciok || {};
+  const sorok = calc.sorok.filter(r => r.osszeg > 0 || Number(kor[r.discord_id]?.osszeg));
+  if (!sorok.length) fail(400, 'Ebben az időszakban senkinek nincs kifizetendő bére.');
+  const year = b.from.slice(0, 4);
+  const n = (await one(env, `SELECT COUNT(*) AS n FROM ber_futasok WHERE szam LIKE ?1`, `BJ-${year}-%`))?.n || 0;
+  const szam = `BJ-${year}-${String(n + 1).padStart(3, '0')}`;
+  const id = crypto.randomUUID(), now = Date.now();
+  const nev = (await one(env, 'SELECT rp_name FROM roster WHERE discord_id = ?1', user.id))?.rp_name || user.username;
+  let total = 0;
+  const stmts = [];
+  for (const r of sorok) {
+    const k = Math.round(Number(kor[r.discord_id]?.osszeg) || 0);
+    const ok = clip(String(kor[r.discord_id]?.ok || '').trim(), 200);
+    if (k && !ok) fail(400, `${r.nev}: a korrekcióhoz indoklás kell.`);
+    const osszeg = Math.max(0, r.osszeg + k);
+    total += osszeg;
+    stmts.push(env.DB.prepare(`INSERT INTO ber_tetelek (id, futas_id, discord_id, nev, beosztas, alap, potlek, bonusz, korrekcio, korrekcio_ok, osszeg, reszletek) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)`)
+      .bind(crypto.randomUUID(), id, r.discord_id, r.nev, r.beosztas, r.alap, r.potlek, r.bonusz, k, ok || null, osszeg,
+        JSON.stringify({ tetelek: r.tetelek.map(t => ({ ...t, reszletek: t.reszletek.slice(0, 30) })), orak: r.orak, potlek_szazalek: r.potlek_szazalek, figyelmeztetes: r.figyelmeztetes })));
+  }
+  stmts.unshift(env.DB.prepare(`INSERT INTO ber_futasok (id, szam, datum_tol, datum_ig, allapot, osszesen, letszam, megjegyzes, beallitas, letrehozta, letrehozta_nev, letrehozva) VALUES (?1,?2,?3,?4,'nyitott',?5,?6,?7,?8,?9,?10,?11)`)
+    .bind(id, szam, b.from, b.to, total, sorok.length, clip(String(b.megjegyzes || ''), 500) || null, JSON.stringify(cfg), user.id, nev, now));
+  await env.DB.batch(stmts);
+  return { ok: true, id, szam };
+}
+
+async function futasOsszegzes(env, id) {
+  const s = await one(env, `SELECT COUNT(*) AS n, SUM(kifizetve) AS fiz, SUM(osszeg) AS ossz, SUM(CASE WHEN kifizetve = 1 THEN osszeg ELSE 0 END) AS fizossz FROM ber_tetelek WHERE futas_id = ?1`, id);
+  const allapot = s.n && s.fiz === s.n ? 'kifizetve' : (s.fiz ? 'reszben' : 'nyitott');
+  await run(env, `UPDATE ber_futasok SET osszesen = ?2, letszam = ?3, allapot = ?4, lezarva = CASE WHEN ?4 = 'kifizetve' THEN COALESCE(lezarva, ?5) ELSE NULL END WHERE id = ?1`, id, s.ossz || 0, s.n || 0, allapot, Date.now());
+  return { n: s.n || 0, kifizetve: s.fiz || 0, osszesen: s.ossz || 0, kifizetett: s.fizossz || 0, allapot };
+}
+
+async function handleBerFutasok(req, env) {
+  await requireStaff(req, env);
+  const { results } = await env.DB.prepare(`SELECT f.id, f.szam, f.datum_tol, f.datum_ig, f.allapot, f.osszesen, f.letszam, f.letrehozta_nev, f.letrehozva, f.lezarva,
+    (SELECT COUNT(*) FROM ber_tetelek t WHERE t.futas_id = f.id AND t.kifizetve = 1) AS kifizetve,
+    (SELECT COALESCE(SUM(osszeg), 0) FROM ber_tetelek t WHERE t.futas_id = f.id AND t.kifizetve = 1) AS kifizetett
+    FROM ber_futasok f ORDER BY f.datum_tol DESC, f.letrehozva DESC LIMIT 200`).all();
+  return results;
+}
+
+const tetelRow = t => { let r = {}; try { r = JSON.parse(t.reszletek || '{}'); } catch {} return { ...t, reszletek: r }; };
+
+async function handleBerFutas(req, env) {
+  await requireStaff(req, env);
+  const id = new URL(req.url).searchParams.get('id');
+  const f = await one(env, 'SELECT * FROM ber_futasok WHERE id = ?1', id);
+  if (!f) fail(404, 'Nincs ilyen bérjegyzék.');
+  const { results } = await env.DB.prepare('SELECT * FROM ber_tetelek WHERE futas_id = ?1 ORDER BY osszeg DESC, nev').bind(id).all();
+  const { beallitas, ...meta } = f;
+  return { ...meta, tetelek: results.map(tetelRow) };
+}
+
+async function handleBerKifizet(req, env) {
+  const user = await requireStaff(req, env);
+  const b = await req.json();
+  const ids = Array.isArray(b.tetel_ids) ? b.tetel_ids.map(String).slice(0, 500) : [];
+  if (!ids.length) fail(400, 'Nincs kijelölt tétel.');
+  const f = await one(env, 'SELECT id FROM ber_futasok WHERE id = ?1', b.futas_id);
+  if (!f) fail(404, 'Nincs ilyen bérjegyzék.');
+  const nev = (await one(env, 'SELECT rp_name FROM roster WHERE discord_id = ?1', user.id))?.rp_name || user.username;
+  const on = !!b.kifizetve, now = Date.now();
+  await env.DB.batch(ids.map(tid => env.DB.prepare(`UPDATE ber_tetelek SET kifizetve = ?3, kifizetve_at = ?4, kifizetve_by = ?5 WHERE id = ?1 AND futas_id = ?2`)
+    .bind(tid, f.id, on ? 1 : 0, on ? now : null, on ? nev : null)));
+  return { ok: true, ...(await futasOsszegzes(env, f.id)) };
+}
+
+async function handleBerKorrekcio(req, env) {
+  await requireStaff(req, env);
+  const b = await req.json();
+  const t = await one(env, 'SELECT * FROM ber_tetelek WHERE id = ?1', b.id);
+  if (!t) fail(404, 'Nincs ilyen tétel.');
+  if (t.kifizetve) fail(409, 'Kifizetett tételt nem lehet módosítani. Előbb vedd vissza a kifizetést.');
+  const k = Math.round(Number(b.korrekcio) || 0), ok = clip(String(b.ok || '').trim(), 200);
+  if (k && !ok) fail(400, 'A korrekcióhoz indoklás kell.');
+  const osszeg = Math.max(0, t.alap + t.potlek + t.bonusz + k);
+  await run(env, 'UPDATE ber_tetelek SET korrekcio = ?2, korrekcio_ok = ?3, osszeg = ?4 WHERE id = ?1', t.id, k, k ? ok : null, osszeg);
+  return { ok: true, osszeg, ...(await futasOsszegzes(env, t.futas_id)) };
+}
+
+async function handleBerFutasTorles(req, env) {
+  const user = await requireUser(req, env);
+  if (!user.isAdmin) fail(403, 'Bérjegyzéket csak admin törölhet.');
+  const { id } = await req.json();
+  const paid = await one(env, 'SELECT COUNT(*) AS n FROM ber_tetelek WHERE futas_id = ?1 AND kifizetve = 1', id);
+  if (paid?.n) fail(409, 'Ebből a bérjegyzékből már fizettél ki tételt, ezért nem törölhető.');
+  await env.DB.batch([env.DB.prepare('DELETE FROM ber_tetelek WHERE futas_id = ?1').bind(id), env.DB.prepare('DELETE FROM ber_futasok WHERE id = ?1').bind(id)]);
+  return { ok: true };
+}
+
+const ft = n => Math.round(n).toLocaleString('hu-HU').replace(/\u00a0/g, ' ') + ' Ft';
+
+/** Kifizetési értesítő a dolgozóknak (privát üzenet a bottól) és összesítő a log csatornába. */
+async function handleBerErtesit(req, env) {
+  await requireStaff(req, env);
+  const { futas_id } = await req.json();
+  const f = await one(env, 'SELECT * FROM ber_futasok WHERE id = ?1', futas_id);
+  if (!f) fail(404, 'Nincs ilyen bérjegyzék.');
+  if (!botReady(env)) fail(400, 'A Discord bot nincs beállítva, ezért nem tudok privát üzenetet küldeni.');
+  const { results } = await env.DB.prepare('SELECT * FROM ber_tetelek WHERE futas_id = ?1 AND kifizetve = 1 AND ertesitve = 0').bind(futas_id).all();
+  let sent = 0, failed = [];
+  for (const t0 of results) {
+    const t = tetelRow(t0);
+    const dm = await botTry(env, 'POST', '/users/@me/channels', { recipient_id: t.discord_id });
+    if (!dm.ok) { failed.push(t.nev); continue; }
+    const lines = (t.reszletek.tetelek || []).filter(x => x.osszeg).map(x => `• ${x.nev}: ${x.mennyiseg} ${x.egyseg} × ${ft(x.egysegar)} = **${ft(x.osszeg)}**`);
+    if (t.potlek) lines.push(`• Beosztási pótlék (${t.reszletek.potlek_szazalek}%): **${ft(t.potlek)}**`);
+    if (t.korrekcio) lines.push(`• Korrekció (${t.korrekcio_ok}): **${t.korrekcio > 0 ? '+' : ''}${ft(t.korrekcio)}**`);
+    const msg = await botTry(env, 'POST', `/channels/${dm.data.id}/messages`, { embeds: [{
+      title: `💰 Fizetés kifizetve – ${f.szam}`,
+      description: `Időszak: **${f.datum_tol.replace(/-/g, '.')}. – ${f.datum_ig.replace(/-/g, '.')}.**\n\n${lines.join('\n')}\n\n**Összesen: ${ft(t.osszeg)}**`,
+      color: 0x22c55e, footer: { text: 'Mezőkovácsházi Mérnökség · a részleteket a weboldalon, a Fizetésem oldalon látod' }, timestamp: new Date().toISOString(),
+    }] });
+    if (!msg.ok) { failed.push(t.nev); continue; }
+    sent++;
+    await run(env, 'UPDATE ber_tetelek SET ertesitve = 1 WHERE id = ?1', t.id);
+  }
+  return { ok: true, sent, failed };
+}
+
+async function handleBerSajat(req, env) {
+  const user = await requireWorker(req, env);
+  const cfg = berCfg(await getSettings(env));
+  const { results } = await env.DB.prepare(`SELECT t.*, f.szam, f.datum_tol, f.datum_ig FROM ber_tetelek t JOIN ber_futasok f ON f.id = t.futas_id WHERE t.discord_id = ?1 ORDER BY f.datum_tol DESC LIMIT 60`).bind(user.id).all();
+  const per = periodDefault(cfg);
+  const becsles = (await berSzamitas(env, cfg, per.from, per.to, user.id)).sorok[0] || null;
+  return {
+    idoszak: per, becsles,
+    szabalyok: cfg.szabalyok.filter(r => r.aktiv).map(r => ({ nev: r.nev, tipus: r.tipus, ertek: r.ertek, egyseg: BER_FORRASOK[r.forras].egyseg, max: r.max, kuszob: r.kuszob })),
+    alapfizetes: cfg.alapfizetes,
+    jegyzekek: results.map(t => { const r = tetelRow(t); return { szam: t.szam, datum_tol: t.datum_tol, datum_ig: t.datum_ig, osszeg: t.osszeg, alap: t.alap, potlek: t.potlek, bonusz: t.bonusz, korrekcio: t.korrekcio, korrekcio_ok: t.korrekcio_ok, kifizetve: !!t.kifizetve, kifizetve_at: t.kifizetve_at, tetelek: (r.reszletek.tetelek || []).map(x => ({ ...x, reszletek: undefined })) }; }),
+  };
+}
+
 const ROUTES = {
   'GET /': () => ({ ok: true, name: 'MK API', version: 3 }),
   'GET /health': (req, env) => ({ ok: true, discord: Object.keys(webhooks(env)), bot: botReady(env) }),
@@ -2218,6 +2587,17 @@ const ROUTES = {
 
   'GET /raktar': handleRaktar,
   'GET /tervek': handleTervList,
+  'GET /ber/beallitas': handleBerBeallitas,
+  'POST /ber/beallitas': handleBerBeallitasSet,
+  'GET /ber/elonezet': handleBerElonezet,
+  'POST /ber/futas': handleBerFutasCreate,
+  'GET /ber/futasok': handleBerFutasok,
+  'GET /ber/futas': handleBerFutas,
+  'POST /ber/kifizet': handleBerKifizet,
+  'POST /ber/korrekcio': handleBerKorrekcio,
+  'POST /ber/futas/torles': handleBerFutasTorles,
+  'POST /ber/ertesit': handleBerErtesit,
+  'GET /ber/sajat': handleBerSajat,
   'GET /terv': handleTervGet,
   'POST /terv/save': handleTervSave,
   'POST /terv/delete': handleTervDelete,

@@ -22,6 +22,8 @@ http.createServer((req, res) => {
       const path = p.slice(8);
       if (req.headers.authorization !== 'Bot test-bot-token') return json(res, 401, { message: '401: Unauthorized', code: 0 });
       if (path === '/users/@me') return json(res, 200, { id: '999', username: 'MK bot', avatar: null });
+      if (path === '/users/@me/channels' && req.method === 'POST') return json(res, 200, { id: 'dm' + Math.random().toString(36).slice(2, 7) });
+      if (/^\/channels\/dm\w+\/messages$/.test(path)) return json(res, 200, { id: 'm' + (n++) });
       if (path === `/guilds/${G}`) return json(res, 200, { id: G, name: 'Magyar Közút Mezőkovácsházi Mérnökség', owner_id: '1', approximate_member_count: 4, approximate_presence_count: 2 });
       if (path === `/guilds/${G}/roles`) return json(res, 200, [
         { id: G, name: '@everyone', position: 0, color: 0, managed: false },

@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dolgozói panel – Mezőkovácsházi Mérnökség</title>
   <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/mk.css?v=7">
+  <link rel="stylesheet" href="assets/css/mk.css?v=8">
   <script src="assets/js/mk.js?v=7"></script>
   <script src="assets/js/discord-editor.js?v=7"></script>
+  <script src="assets/js/ber.js?v=1"></script>
   <style>
     .content { padding: 28px 0 60px; }
     .content h2 { display: flex; align-items: center; gap: 10px; }
@@ -104,10 +105,12 @@ function navModel() {
     { id: 'radio', ic: '📻', label: 'Rádió' },
     { id: 'raktar', ic: '📦', label: 'Raktár', count: STATS.low_stock },
     { id: 'projektek', ic: '📁', label: 'Projektek' },
+    { id: 'fizetes', ic: '💰', label: 'Fizetésem' },
   ];
   if (USER.isStaff) m.push({ label: 'Vezetés', ic: '⭐', count: STATS.pending_requests, items: [
     { id: 'jovahagyas', ic: '✅', label: 'Jóváhagyások', count: STATS.pending_requests },
     { id: 'esemenyek', ic: '📅', label: 'Események' },
+    { id: 'ber', ic: '💰', label: 'Bérszámfejtés' },
     { id: 'tervezo', ic: '🚧', label: 'Forgalomtechnikai tervező' },
     { id: 'discord', ic: '🤖', label: 'Discord és bot' },
   ] });
@@ -154,7 +157,7 @@ addEventListener('scroll', () => openMenu && closeMenu(), { passive: true });
 addEventListener('resize', () => openMenu && closeMenu());
 
 function route() {
-  const page = location.hash.slice(1) || 'attekintes';
+  const page = location.hash.slice(1).split('/')[0] || 'attekintes';
   renderNav(page);
   const main = document.getElementById('main');
   main.innerHTML = '<div class="skeleton"></div>';
@@ -167,6 +170,8 @@ function route() {
   if (page === 'tervezo') { location.href = 'tervezo.html'; return; }
   if (page === 'radio') return pageRadio(main);
   if (page === 'raktar') return pageRaktar(main);
+  if (page === 'fizetes') return pageFizetes(main);
+  if (page === 'ber' && USER.isStaff) return pageBer(main);
   if (page === 'discord' && USER.isStaff) return pageDiscord(main);
   if (META.kinds[page]) return pageKind(main, page);
   main.innerHTML = '<div class="empty"><strong>Ez az oldal nem létezik.</strong><a href="#attekintes">Vissza az áttekintéshez</a></div>';
